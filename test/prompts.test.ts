@@ -25,6 +25,7 @@ describe('prompts', () => {
     expect(list.prompts.map((prompt) => prompt.name).sort()).toEqual([
       'code-review',
       'drift-report',
+      'oracle-review',
       'plan-from-requirements',
       'plan-review',
       'readiness-brief',
@@ -103,6 +104,21 @@ describe('prompts', () => {
     )
     expect(completion).toContain('review_close')
     expect(completion).toContain('headSha')
+  })
+
+  it('renders the optional oracle review pass with the fresh-download instruction', async () => {
+    await harness.ok('task_create', {
+      id: 'T0',
+      title: 'oracle me',
+      spec: 'AC: the top ten tasks stay sorted by priority then id',
+    })
+    const text = promptText(
+      await harness.client.getPrompt({ name: 'oracle-review', arguments: { taskId: 'T0' } }),
+    )
+    expect(text).toContain('raw.githubusercontent.com/TanStack/oracles')
+    expect(text).toContain('Fetch fresh, every run')
+    expect(text).toContain('review_record_findings')
+    expect(text).toContain('AC: the top ten tasks stay sorted by priority then id')
   })
 
   it('renders the planning prompt around the deliverable', async () => {

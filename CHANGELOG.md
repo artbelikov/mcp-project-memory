@@ -9,6 +9,13 @@ and the project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.
 
 ### Added
 
+- **Optional Oracle review pass**: the `oracle-review` prompt and `pnpm oracle:fetch`. The
+  fetch script downloads the latest TanStack Oracles explorer skill on every run into the OS
+  temp directory, prints its path and sha256, and fails on a non-200 or non-Oracles body. The
+  pass derives one law from the task acceptance criteria and feeds the existing review gate via
+  `review_record_findings`, `review_check`, and `review_coverage` — no new tools or schema, and
+  `review_close` requirements are unchanged.
+
 - **Readiness drill (entry gate)**: `readiness_set` records a pre-work brief-back — restated
   `goal`, `acceptance` quoted verbatim from the task spec, `serves` (R/D/F/T refs that must
   exist), explicit `outOfScope`, and the `commands` that will prove the work — and

@@ -7,6 +7,9 @@ import {
 } from '../repositories/reviews.js'
 import type { HarnessStore } from '../store.js'
 
+const ORACLE_SKILL_URL =
+  'https://raw.githubusercontent.com/TanStack/oracles/main/packages/oracles/skills/oracles-explore/SKILL.md'
+
 export function registerHarnessPrompts(server: McpServer, store: HarnessStore): void {
   server.registerPrompt(
     'session-start',
@@ -108,6 +111,24 @@ export function registerHarnessPrompts(server: McpServer, store: HarnessStore): 
         {
           role: 'user',
           content: { type: 'text', text: codeReviewText(store, args.taskId, args.lens) },
+        },
+      ],
+    }),
+  )
+
+  server.registerPrompt(
+    'oracle-review',
+    {
+      title: 'Oracle review pass (optional)',
+      description:
+        'Optional second review pass using TanStack Oracles: fetch the latest oracles-explore skill before every run, derive one law from the task acceptance criteria, and feed disagreements into the existing review gate as findings and checks.',
+      argsSchema: { taskId: z.string() },
+    },
+    (args: { taskId: string }) => ({
+      messages: [
+        {
+          role: 'user',
+          content: { type: 'text', text: oracleReviewText(store, args.taskId) },
         },
       ],
     }),
@@ -402,6 +423,40 @@ Protocol:
 Record candidates with review_record_findings({ ref: "${review.ref}", findings: [...] }).${lensFocus}
 
 A clean lens is only credible with review_coverage: record the files you actually examined for each lens, then stop.`
+}
+
+function oracleReviewText(store: HarnessStore, taskId: string): string {
+  let task: ReturnType<HarnessStore['tasks']['get']>
+  try {
+    task = store.tasks.get(taskId)
+  } catch {
+    return `Task "${taskId}" does not exist. Call task_list and use a real task id.`
+  }
+  const review = store.reviews.findByTask(taskId)
+  const reviewLine =
+    review === null
+      ? 'No review is open for this task yet. This pass can start as exploration, but call review_start before recording candidates so the gate has a home for them.'
+      : `Review ${review.ref}, round ${review.round}, phase ${review.phase}, risk ${review.risk}. Reviewed head: ${review.headSha ?? '(unrecorded)'}.`
+  const spec = task.spec.trim().length === 0 ? '(empty)' : task.spec.trim()
+  return `Run the optional TanStack Oracles review pass for task ${task.id} — ${task.title} (${task.status}). It is an extra behavioral pass, separate from the adversarial gate: it does not replace hunting, refutation, fixes, coverage or review_close.
+
+${reviewLine}
+
+Task spec:
+${spec}
+
+1. Fetch fresh, every run. Download the latest skill before doing anything else:
+   ${ORACLE_SKILL_URL}
+   In this repository run \`pnpm oracle:fetch\`; it writes the file to the OS temp directory and prints the path, byte count and sha256. In any other repository, HTTP GET the URL to a new temp file with caching disabled. Read the file in full. Never reuse a previous copy, and stop if the download fails — do not work from memory of an older version.
+2. Pick exactly one law. Derive it from the task acceptance criteria and the decisions/facts linked to this task. A law states expected behavior, its authority (the T/D/F refs that established it) and its limits. Keep it independent of how the production code is written.
+3. Build the oracle in the repository, not in the MCP store (for example under test/oracles/): histories, a small independent model that computes expected answers, a driver that exercises production, and a check that compares them. The model must not reuse production implementation code.
+4. Run it with a pinned seed and a bounded budget. When a history fails, shrink it to the smallest reproduction that preserves the disagreement, and keep the seed, command and output.
+5. Feed the gate. Record each disagreement with review_record_findings: failureMode is the minimal history with expected vs actual result, evidence quotes the run output, and classKey is the law id. Then refute, fix and re-review exactly as the normal gate requires.
+6. Distrust a passing oracle. Calibration (corrupt an expected answer) and \`oracle-gaps\` mutation runs tell you whether the checker would notice. If production was already wrong but the oracle passed, fix the model or checker first and describe the sweep under classScan.
+7. Record evidence honestly. Use review_check with name \`oracle:<law-id>\` only for a run that actually happened, and cite the exercised laws under the \`tests\` lens in review_coverage. A lens is not covered because an oracle exists.
+8. Stay optional. Do not change review_close requirements, do not skip a required lens because an oracle exists, and never waive an oracle gap without a recorded decision.
+
+Rules: one law per pass; production can be wrong and so can the oracle; the adversarial gate still decides when the task is done.`
 }
 
 function refuteText(store: HarnessStore, reviewRef: string, rawFindingId: string): string {

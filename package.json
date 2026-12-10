@@ -18,7 +18,8 @@
     "lint": "biome check .",
     "lint:fix": "biome check --write .",
     "skill:install": "node scripts/install-skill.mjs",
-    "skill:check": "node scripts/install-skill.mjs --check"
+    "skill:check": "node scripts/install-skill.mjs --check",
+    "oracle:fetch": "node scripts/fetch-oracle-skill.mjs"
   },
   "pnpm": {
     "onlyBuiltDependencies": [

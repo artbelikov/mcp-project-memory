@@ -1,25 +1,47 @@
 # mcp-project-memory
 
-Universal **AI task and plan execution harness**: a dockerized MCP server that stores the cross-session state of an AI-built project in SQLite and serves it as MCP tools — tasks with dependencies, an append-only decisions log (stable doc-style numbers), an append-only session log, a structured handoff block, a sectioned plan, a **knowledge base** (append-only facts with full-text search, linked into a project graph), a mandatory **pre-work readiness drill** (restate → quote the AC → cite refs → freeze scope → name proving commands), and a mandatory **adversarial code-review gate** (hunt → refute → fix → re-review → verify) that refuses to mark a task done without a verified review. Everything the `AGENTS.md` → `PLAN.md` / `PROGRESS.md` / `TASKS.md` workbook does for humans, in a form AI sessions cannot corrupt: no giant markdown rewrites, no broken tables, no rewritten log history — every update is one small validated tool call.
+A dockerized **MCP server that gives AI coding sessions a durable memory**. It keeps the cross-session state of an AI-built project in a single SQLite file and exposes it as validated MCP tools: a task board with dependencies, an append-only decisions log, a session log, a structured handoff, a sectioned plan, and a searchable knowledge base wired into a project graph.
 
-The kit also carries the **work-planning skill** (`skill/work-planning/SKILL.md`) — the methodology distilled from a real kickoff: research → verified plan → session-ready tasks → living tracker → reiteration passes. The skill is the _method_, the MCP server is the _state_; together they make any repo AI-session-ready.
+On top of storage, it enforces two evidence gates: a **pre-work readiness drill** before a task can start, and an **adversarial code-review gate** that refuses to mark a task done until a review has been verified against the actual diff.
 
-## Why
+No native dependencies. No vector database. No graph database. `node:sqlite` provides SQLite, FTS5, and recursive CTEs.
 
-Markdown trackers fail with AI sessions in predictable ways:
+## Highlights
 
-| Failure mode                                                                         | Harness answer                                                                                                                                                                             |
-| ------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Session rewrites a 100+ line PROGRESS page, loses formatting, breaks tables          | Status flips are one-line updates against SQLite; `overview` builds the dashboard                                                                                                          |
-| "Append-only log sections" get trimmed or renumbered anyway                          | `session_log_add` / `decision_append` have no update or delete path at all; refs are server-allocated (`D1`) and immutable                                                                 |
-| Session cannot tell which task is next; re-reads TASKS.md end-to-end                 | `task_next` resolves the dependency graph: first `todo` task whose deps are all done/cancelled, plus why the next one is blocked                                                           |
-| Handoff block rewritten beautifully but inconsistently every time                    | `handoff_set` upserts named sections (`last-completed`, `next-up`, `blockers`, `follow-ups`) atomically                                                                                    |
-| Long PLAN.md edits — whole-file rewrite to change one section                        | `plan_put` replaces exactly one section by id; `plan_export` renders the whole document when needed                                                                                        |
-| Frequently wrong status values (`completed`, `done:`, `in_progress`)                 | Statuses are an enum: `todo / in-progress / blocked / done / cancelled`; `blocked` demands a reason                                                                                        |
-| Task reports done after tests pass; nobody reads the diff                            | `review_*` + the `task_update` gate: `done` is refused until a review is verified at the same head, survivors are fixed or waived, fixes are re-reviewed, and checks/coverage are recorded |
-| Agent starts work without being able to restate the task, or AC was only paraphrased | `readiness_*` + the `task_update` gate: entering `in-progress` requires a drill whose `acceptance` quotes the task spec verbatim; an edited spec makes the drill stale                     |
+- **One small validated call per update** — no whole-file rewrites, no broken tables, no rewritten history.
+- **Append-only invariants in the API** — logs and facts have no update or delete tools; `D` and `F` refs are server-allocated and immutable.
+- **Dependency-aware work queue** — `task_next` resolves the next actionable task and reports what is blocking the rest.
+- **Knowledge base with provenance** — facts carry kind, origin, confidence, validity window, supersession, and typed links.
+- **Two gates, not two suggestions** — readiness blocks the start; review blocks completion. Both have `off` / `warn` / `enforce` policies.
+- **Portable state** — the whole store exports to a versioned JSON dump and imports back in one transaction.
+- **Standalone** — its own package, lockfile, tests, and Dockerfile.
 
-## Run
+## Architecture
+
+```
+MCP client (agent)
+       │  stdio
+       ▼
+  mcp-project-memory server
+       │
+       ├── tools / resources / prompts  (src/mcp)
+       ├── store + repositories         (src/store.ts, src/repositories)
+       └── node:sqlite                  (src/db)
+              │
+              ▼
+        harness.db   (single file; tasks, decisions, log, handoff, plan,
+                      facts + FTS5, links + entities, reviews, readiness,
+                      confirmations, migrations)
+```
+
+- **Transport**: stdio (`src/index.ts`).
+- **Schema**: forward-only migrations 1–5, applied in `BEGIN IMMEDIATE` (`src/db/migrations.ts`).
+- **Storage model**: one SQLite file at `DATA_DIR/harness.db`. The knowledge graph is a typed `links` table traversed with recursive CTEs; fact search is an FTS5 external-content table kept in sync by triggers.
+- **Allocation**: `D` / `F` / `T` / `CR` refs are allocated transactionally with unique-violation retries, so concurrent writers cannot mint the same ref.
+
+## Quick start
+
+Requires Node 22.13+ and pnpm.
 
 ```bash
 pnpm install
@@ -27,14 +49,22 @@ pnpm build
 DATA_DIR=./data pnpm start
 ```
 
-Production runs in Docker (stdio transport, `node:sqlite` built into Node 22 — zero native deps):
+Or run it with Docker (stdio transport, named volume for persistence):
 
 ```bash
 docker build -t mcp-project-memory .
 docker run -i --rm -v mcp-harness-data:/data mcp-project-memory
 ```
 
-Register in any MCP client (`command: docker, args: [run, -i, --rm, -v, mcp-harness-data:/data, mcp-project-memory]`). Example for the Kilo CLI config:
+Point the volume at a host directory to keep data beside the repo:
+
+```bash
+docker run -i --rm -v %CD%/harness-data:/data mcp-project-memory
+```
+
+## Connect an MCP client
+
+Example Kilo CLI configuration:
 
 ```json
 {
@@ -47,195 +77,238 @@ Register in any MCP client (`command: docker, args: [run, -i, --rm, -v, mcp-harn
 }
 ```
 
-The named volume persists state between sessions; point it at a host directory instead (`-v %CD%/harness-data:/data`) to keep the data next to the repo. Set `DATA_DIR` to relocate the SQLite file inside the container.
+## Configuration
 
-`HARNESS_REVIEW_GATE` controls the task completion gate: `enforce` (default) refuses `done` without a verified review, `warn` allows it but flags the task in `review_health`/`overview`, and `off` disables the gate for a legacy store.
+| Variable                 | Default   | Values                     | Effect                                                                                                       |
+| ------------------------ | --------- | -------------------------- | ------------------------------------------------------------------------------------------------------------ |
+| `DATA_DIR`               | `./data`  | path                       | Directory holding `harness.db`. In the image it defaults to `/data`.                                         |
+| `HARNESS_REVIEW_GATE`    | `enforce` | `off` / `warn` / `enforce` | `enforce` refuses `done` without a verified review; `warn` allows it but flags it; `off` disables the gate.  |
+| `HARNESS_READINESS_GATE` | `warn`    | `off` / `warn` / `enforce` | `enforce` refuses `in-progress` without a drill matching the current spec; `warn` counts gaps in `overview`. |
 
-`HARNESS_READINESS_GATE` controls the task start gate: `warn` (default) allows `in-progress` but counts missing/stale drills in `overview`, `enforce` refuses the transition until `readiness_set` records a drill that matches the current spec, and `off` disables the check.
+## The session protocol
+
+1. **Start** — `overview` + `handoff_get` + `task_next`, then `fact_search` on the area you are about to touch. Record the readiness drill (`readiness_set`) and flip the task to `in-progress`.
+2. **During** — flip status at every state change; capture binding rules with `decision_append` and observations with `fact_add` the moment they are discovered; keep the plan true with `plan_put`.
+3. **Before done** — run the checks, open the review gate, hunt → refute → fix → re-review, then close it and complete the task with the reviewed `headSha`.
+4. **End** — `session_log_add` one condensed line and refresh `handoff_set` sections.
+
+The `session-start` MCP prompt renders steps 1 and the review reminder, so clients that surface prompts start on the ritual automatically.
 
 ## Tools
 
-| Group     | Tool                                                  | Purpose                                                                                                                                                                   |
-| --------- | ----------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Tasks     | `task_next`                                           | The protocol pointer: `next`, `ready`, and `blockedOn` (the waiting task + its unmet deps with statuses)                                                                  |
-|           | `task_list(status?)`                                  | Board rows, naturally sorted (T2 < T10)                                                                                                                                   |
-|           | `task_get(id)`                                        | Full record: spec (long-form goal/scope/AC) + `dependsOn` / `dependents`                                                                                                  |
-|           | `task_create`                                         | Append a task; T-numbers auto-allocated unless `id` given; `blocked` requires `blockedReason`                                                                             |
-|           | `task_update`                                         | Partial update; free transitions incl. reopen; blocked reason cleared on resume                                                                                           |
-|           | `task_delete`                                         | Refuses while depended on unless `force` (document with a decision)                                                                                                       |
-|           | `task_set_deps`                                       | Replace the whole dep set; unknown/self/cycle rejected with the cycle path                                                                                                |
-| Readiness | `readiness_set`                                       | Pre-work drill: restated goal, `acceptance` quoted verbatim from the spec, existing R/D/F/T refs, explicit out-of-scope, exact proving commands; append-only revisions    |
-|           | `readiness_get`                                       | Latest drill + start gate: `readiness-required` when missing, `readiness-stale` when the spec changed, `canStart`                                                         |
-| Progress  | `session_log_add`                                     | ONE condensed line, append-only, dated (UTC day by default)                                                                                                               |
-|           | `session_log_list`                                    | Chronological tail, filters by session/task                                                                                                                               |
-|           | `decision_append`                                     | Append-only D-numbered rules/gotchas; optional `category` (`api-facts`, `process`, `architecture`, `testing`), `taskId`, `supersedes`                                     |
-|           | `decision_list` / `decision_get`                      | Newest first; multi-term filter; exact ref                                                                                                                                |
-| Reviews   | `review_start`                                        | Open the gate for a task or advance it to a new round (max 3); oracle, reviewer, risk tier, base/head/diff fingerprint                                                    |
-|           | `review_record_findings`                              | Hunter candidates only: lens, file:line, claim, concrete failure mode, evidence; fingerprints dedupe across rounds                                                        |
-|           | `review_refute`                                       | Skeptic verdicts per candidate (`confirmed/refuted/plausible`); blocker/major need two confirmations; all-clears need evidence too                                        |
-|           | `review_resolve`                                      | Close survivors as `fixed` (with class scan), `waived` (decision required), `rejected`, `duplicate`, or `pre-existing`                                                    |
-|           | `review_check` / `review_coverage`                    | Executable evidence (command + exit code) and per-lens coverage (files examined, clean/findings)                                                                          |
-|           | `review_close`                                        | Verify: every candidate answered, fixes re-reviewed, current-round checks green, required lenses covered, head matches; or close `exempt`/`escalated`                     |
-|           | `review_get` / `review_list`                          | Full review (findings, refutations, checks, coverage, gate) or the newest reviews                                                                                         |
-|           | `review_health`                                       | Gate hygiene: open/stale reviews, unrefuted findings, waivers without decisions, done-without-review, coverage gaps                                                       |
-| Handoff   | `handoff_get` / `handoff_set`                         | Named sections of the Current-handoff block; whole-body upsert, empty body deletes                                                                                        |
-| Plan      | `plan_list` / `plan_get` / `plan_put` / `plan_delete` | Sectioned plan; `plan_put` inserts behind an `after` anchor on create                                                                                                     |
-|           | `plan_export`                                         | Full markdown rendering of the plan                                                                                                                                       |
-| Meta      | `overview`                                            | The one-call dashboard (counts, sets, next resolution, handoff, latest decisions/log, plan size, knowledge size by kind + health counts)                                  |
-|           | `search`                                              | Substring search across tasks/decisions/plan **plus ranked FTS5 search over facts**, with snippets                                                                        |
-| Knowledge | `fact_add`                                            | Append-only F-numbered `gotcha`/`api-fact`/`insight`/`note`; `origin` (user/agent), `confidence`, validity window, `supersedes`, inline `links`; warns on near-duplicates |
-|           | `fact_get(ref)`                                       | One fact + every typed link touching it + full confirmation history (`lastConfirmedAt`)                                                                                   |
-|           | `fact_confirm(ref, note?)`                            | Re-stamp a fact as still true when re-observed — appends a confirmation, never edits content                                                                              |
-|           | `fact_search`                                         | Ranked FTS5/bm25 (porter-stemmed, paraphrase-tolerant), provenance-weighted; filters kind/origin/task/entity; `limit`+`offset` paging; hides superseded+expired           |
-|           | `fact_link` / `fact_unlink`                           | Typed relations between `fact`/`decision`/`task`/`plan`/`entity` nodes; entities auto-created; idempotent                                                                 |
-|           | `fact_neighbourhood`                                  | Walk the knowledge graph from a node (depth 1–5, both/out/in) for impact questions                                                                                        |
-|           | `fact_health`                                         | Hygiene report: orphan facts, duplicate-title pairs, unused entities, facts stale for 90+ days (counts also in `overview`)                                                |
-|           | `entity_merge(from, to)`                              | Fold an alias entity into another: every link moves atomically, duplicates collapse, the source is deleted                                                                |
-| Porting   | `harness_export`                                      | Read-only full-store dump (format tag, schemaVersion, every raw row) for backups and cross-project moves                                                                  |
-|           | `harness_import(data, mode)`                          | Restore a dump: `replace` (wipe first) or `merge` (skip conflicts); schema-version-checked and applied in one transaction                                                 |
+### Tasks and dependencies
 
-Resources: `harness://overview`, `harness://tasks`, `harness://tasks/{id}`, `harness://handoff`, `harness://decisions`, `harness://facts`, `harness://facts/{ref}`, `harness://reviews`, `harness://reviews/{ref}`, `harness://session-log`, `harness://plan` (markdown).
+| Tool            | Purpose                                                                                       |
+| --------------- | --------------------------------------------------------------------------------------------- |
+| `task_next`     | The protocol pointer: `next`, every `ready` task, and `blockedOn` with unmet dependencies.    |
+| `task_list`     | Board rows, naturally sorted (`T2` before `T10`).                                             |
+| `task_get`      | Full record: spec plus `dependsOn` / `dependents`.                                            |
+| `task_create`   | Append a task; `T`-numbers auto-allocated unless an id is supplied; `blocked` needs a reason. |
+| `task_update`   | Partial update; free transitions, including reopen.                                           |
+| `task_delete`   | Refuses while another task depends on it unless forced.                                       |
+| `task_set_deps` | Replace the dependency set; unknown, self, and cyclic edges are rejected with the cycle path. |
 
-Prompts: `session-start` (the read-before-write ritual: `overview` → `handoff_get` → `task_next` → `fact_search`, with an optional focus area and the review-gate reminder), `readiness-brief` (the four-question pre-work drill with the task spec, requirements and decision refs rendered for `readiness_set`), `plan-from-requirements` (harvest → probe → plan → tasks → tracker, per the skill), `plan-review` (the **goldfish** input: the plan document alone, framed for a reviewer spawned without the conversation that wrote it), `drift-report` (stale facts + the re-verify/supersede protocol against live code), `code-review` (the hunter brief), `review-refute` (one candidate, claim + evidence only), `review-triage` (fix survivors, class scan, re-review), `review-recap` (human-readable review report), and `task-completion` (the mandatory end-of-task ritual).
+### Readiness and reviews
 
-## Field limits
+| Tool                                                                                                                | Purpose                                                                                                   |
+| ------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------- |
+| `readiness_set` / `readiness_get`                                                                                   | Append-only pre-work drill and its start gate (`readiness-required`, `readiness-stale`, `canStart`).      |
+| `review_start` / `review_record_findings` / `review_refute` / `review_resolve` / `review_check` / `review_coverage` | The review state machine: oracle and risk tier, candidates, skeptic verdicts, fixes, executable evidence. |
+| `review_close` / `review_get` / `review_list` / `review_health`                                                     | Verify or inspect the gate and its hygiene.                                                               |
 
-Every write tool validates its inputs and rejects over-long values with an `invalid: … must not exceed N characters` error. The same limits are declared in each tool's MCP input schema (per-field `description`) and tool description, so agents can see them before calling instead of discovering them by error. Limits are measured on the trimmed value.
+### Progress, handoff, and plan
 
-| Tool / field                              | Limit                                        |
-| ----------------------------------------- | -------------------------------------------- |
-| `task_create` / `task_update` `title`     | ≤ 200 chars, non-empty                       |
-| `task_create` / `task_update` `spec`      | ≤ 20000 chars                                |
-| `task_update` `headSha` / `diffHash`      | ≤ 200 chars                                  |
-| task `id`                                 | T-number or lowercase slug, ≤ 48 chars       |
-| `session_log_add` `session`               | ≤ 80 chars, non-empty                        |
-| `session_log_add` `outcome`               | ≤ 300 chars, non-empty (one line)            |
-| `decision_append` `title`                 | ≤ 160 chars, non-empty                       |
-| `decision_append` `body`                  | ≤ 8000 chars, non-empty                      |
-| `decision_append` `category`              | ≤ 40 chars                                   |
-| `handoff_set` `name`                      | ≤ 48 chars (letters/digits/space/`./-`)      |
-| `handoff_set` `body`                      | ≤ 4000 chars (empty deletes)                 |
-| `plan_put` `id`                           | lowercase slug, ≤ 64 chars                   |
-| `plan_put` `title`                        | ≤ 120 chars, non-empty                       |
-| `plan_put` `content`                      | ≤ 50000 chars                                |
-| `fact_add` `title`                        | ≤ 160 chars, non-empty                       |
-| `fact_add` `body`                         | ≤ 8000 chars, non-empty                      |
-| `fact_confirm` `note`                     | ≤ 200 chars                                  |
-| `fact_link` / `fact_unlink` `rel`         | lowercase-hyphen slug, ≤ 40 chars            |
-| entity name (`entity:…`)                  | ≤ 120 chars                                  |
-| `search` / `fact_search` `query`          | ≤ 120 chars                                  |
-| review `ref`                              | `CR` + number (e.g. `CR12`)                  |
-| `review_start` `oracle`                   | ≤ 20000 chars, non-empty for non-exempt      |
-| `review_start` `changedPaths`             | ≤ 500 paths, each ≤ 500 chars                |
-| `review_close` `summary`                  | ≤ 4000 chars (required for exempt/escalated) |
-| finding `title`                           | ≤ 200 chars, non-empty                       |
-| finding `claim`                           | ≤ 1000 chars, non-empty                      |
-| finding `failureMode`                     | ≤ 2000 chars, non-empty                      |
-| finding `evidence`                        | ≤ 4000 chars, non-empty                      |
-| finding `classKey` / `classScan`          | ≤ 80 / 2000 chars                            |
-| refutation `reasoning` / `killStrategy`   | ≤ 4000 / 500 chars                           |
-| `review_check` `name` / `command`         | ≤ 80 / 1000 chars                            |
-| `review_check` `outputExcerpt`            | ≤ 4000 chars                                 |
-| `review_coverage` `filesExamined`         | ≤ 2000 chars                                 |
-| `readiness_set` `goal`                    | ≤ 500 chars, non-empty                       |
-| `readiness_set` `acceptance`              | ≤ 4000 chars; must quote the task spec       |
-| `readiness_set` `serves`                  | ≤ 20 refs, each ≤ 120 chars                  |
-| `readiness_set` `outOfScope` / `commands` | ≤ 20 entries each, ≤ 500 chars per entry     |
+| Tool                                                                  | Purpose                                                                                           |
+| --------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------- |
+| `session_log_add` / `session_log_list`                                | One-line append-only session log with filters.                                                    |
+| `decision_append` / `decision_list` / `decision_get`                  | Append-only `D`-numbered rules and gotchas with category, task link, and supersession.            |
+| `handoff_get` / `handoff_set`                                         | Named handoff sections; whole-body upsert, empty body deletes.                                    |
+| `plan_list` / `plan_get` / `plan_put` / `plan_delete` / `plan_export` | Sectioned plan; `plan_put` replaces exactly one section; `plan_export` renders the full document. |
 
-Numeric ranges (`limit`, `offset`, `depth`, `confidence`) are enforced in the schema itself (`min`/`max`). The canonical numbers live in `src/util.ts` (`MAX_*` constants).
+### Knowledge base
+
+| Tool                                                                | Purpose                                                                                                           |
+| ------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------- |
+| `fact_add`                                                          | Append-only `F`-numbered `gotcha` / `api-fact` / `insight` / `note` with provenance, validity window, and links.  |
+| `fact_get`                                                          | One fact with every typed link and its full confirmation history.                                                 |
+| `fact_confirm`                                                      | Re-stamp a fact as still true; appends a confirmation instead of editing.                                         |
+| `fact_search`                                                       | Ranked FTS5/bm25 search; provenance-weighted; filters by kind, origin, task, or entity; hides superseded/expired. |
+| `fact_link` / `fact_unlink` / `fact_neighbourhood` / `entity_merge` | Typed graph edges, recursive neighbourhood traversal, and alias folding.                                          |
+| `fact_health`                                                       | Orphan facts, duplicate-title pairs, unused entities, and facts stale for 90+ days.                               |
+
+### Meta and portability
+
+| Tool                                | Purpose                                                                                                     |
+| ----------------------------------- | ----------------------------------------------------------------------------------------------------------- |
+| `overview`                          | One-call dashboard: task counts, next resolution, handoff, latest log/decisions, plan and knowledge health. |
+| `search`                            | Substring search over tasks/decisions/plan plus ranked fact search.                                         |
+| `harness_export` / `harness_import` | Versioned full-store dump and transactional restore (`replace` or `merge`).                                 |
+
+## Resources
+
+`harness://overview`, `harness://tasks`, `harness://tasks/{id}`, `harness://handoff`, `harness://decisions`, `harness://facts`, `harness://facts/{ref}`, `harness://reviews`, `harness://reviews/{ref}`, `harness://session-log`, `harness://plan`.
+
+## Prompts
+
+| Prompt                   | Purpose                                                                                        |
+| ------------------------ | ---------------------------------------------------------------------------------------------- |
+| `session-start`          | The read-before-write ritual, with an optional focus area.                                     |
+| `readiness-brief`        | Renders the task spec, requirements, decisions, and the four pre-work sanity questions.        |
+| `plan-from-requirements` | Harvest → probe → plan → tasks → tracker, per the work-planning skill.                         |
+| `plan-review`            | Fresh-context plan review: the document alone, for a reviewer that never saw the conversation. |
+| `drift-report`           | Stale-fact list and the re-verify/supersede protocol against live code.                        |
+| `code-review`            | The hunter brief.                                                                              |
+| `oracle-review`          | Optional Oracles pass: fetch the latest skill before every run, check one law, feed the gate.  |
+| `review-refute`          | One candidate, claim and evidence only, for an isolated skeptic.                               |
+| `review-triage`          | Fix survivors, scan the bug class, and re-review.                                              |
+| `review-recap`           | Human-readable review report.                                                                  |
+| `task-completion`        | The mandatory end-of-task ritual.                                                              |
 
 ## Knowledge base (facts + graph)
 
-The knowledge base is a property graph **inside the same SQLite file** — no vector DB, no graph DB, no new dependencies (FTS5 and recursive CTEs are built into `node:sqlite`).
+The knowledge base is a property graph inside the same SQLite file. There is no separate search or graph service.
 
-- **Facts vs decisions**: `decision_append` records _binding rules/choices_ (rationale + rejected alternative). `fact_add` records _observations_ — gotchas, measured API behavior, insights, notes — and links them to the things they are about. Don't duplicate a decision as a fact; link them (`fact:F1 —recorded-as→ decision:D5`).
-- **Provenance + staleness**: every fact carries `origin` (user-stated ranks above agent-inferred), `confidence` (0..1), an optional validity window, and `supersedes`. Search hides superseded and expired facts by default, so the base never confidently serves obsolete advice. Facts are append-only with immutable F-refs; retire by superseding, never by editing. When a fact is re-observed, `fact_confirm` re-stamps it instead — confirmation history feeds staleness detection.
-- **Graph**: typed links (`affects`, `discovered-in`, `uses`, `about`, `implements`…) connect facts, decisions, tasks, plan sections, and entities (components/files/technologies, auto-created). `fact_neighbourhood` walks it — start at `entity:storage-layer` to see everything known about that component. Links to a task/plan section, and a fact's `taskId`, are cleaned up automatically when that record is deleted. When auto-creation splits an alias apart (`storage` vs `storage-layer`), `entity_merge` folds the nodes back together.
-- **Retrieval**: `fact_search` uses FTS5 + bm25 with porter stemming, so "polling" matches "polls" and paraphrase recall works where substring search returns nothing. Consult it before touching a component or repeating an investigation.
-- **Hygiene**: `fact_health` reports orphan facts, mutual duplicate-title candidates, unused entities and facts not re-confirmed for 90+ days; the counts ride along in every `overview`. The `drift-report` prompt renders the stale list with the re-verify protocol (confirm / supersede against live code). Clean as you go — supersede duplicates, link or merge orphans, re-confirm what you re-verified.
-- **Portability**: `harness_export` dumps every row of the store (schema-versioned); `harness_import` restores it with `replace` or merges it with `merge`, all in one transaction. Use it for backups, for seeding a second project, or for diffing two harnesses.
+- **Facts vs decisions** — a decision is a binding rule or choice with rationale and a rejected alternative. A fact is an observation: a gotcha, measured behavior, insight, or note. Link a fact to the decision it supports rather than duplicating it.
+- **Provenance** — every fact has `origin` (`user` outranks `agent`), `confidence` (0..1), an optional validity window, and `supersedes`. Search ranks user-stated and high-confidence facts higher and hides superseded or expired ones by default.
+- **Append-only** — facts keep immutable `F` refs. Retire one by superseding it; re-verify one with `fact_confirm`. Confirmation history feeds staleness detection.
+- **Graph** — typed links (`affects`, `discovered-in`, `uses`, `about`, `implements`, …) join facts, decisions, tasks, plan sections, and entities. Entities (components, files, technologies) are auto-created on first reference and never garbage-collected; `entity_merge` folds aliases.
+- **Retrieval** — `fact_search` uses FTS5 + bm25 with a porter tokenizer, so "polling" matches "polls" and paraphrase recall works where substring search fails. `fact_neighbourhood` walks the graph with recursive CTEs for impact questions.
+- **Hygiene** — `fact_health` reports orphans, duplicate-title candidates, unused entities, and facts not re-confirmed for 90 days; the counts also ride in every `overview`.
 
 ## Readiness drill (entry gate)
 
-A task is not ready to start because `task_next` named it; it is ready when the agent can restate it in falsifiable terms and show the evidence. The readiness drill is the entry-side sibling of the review gate: same evidence discipline, applied before the first line of code.
+A task is ready to start when the agent can restate it in falsifiable terms and show evidence.
 
-The drill answers four questions, each with a stored field:
+| Question                    | Field                  | Evidence rule                                                                      |
+| --------------------------- | ---------------------- | ---------------------------------------------------------------------------------- |
+| What are we doing?          | `goal`                 | One line, in the agent's own words, phrased so it could be proven wrong.           |
+| Is that ok?                 | `acceptance`           | A verbatim quote from the task spec (whitespace-insensitive, at least 8 chars).    |
+| Is that what we have to do? | `serves`, `outOfScope` | Existing `R` / `D` / `F` / `T` refs, plus explicit non-goals.                      |
+| Is that how we do it?       | `commands`             | The exact checks that will prove the work — the same names the review will record. |
 
-| Question                    | Field                  | Evidence rule                                                                                                                                                        |
-| --------------------------- | ---------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| What are we doing?          | `goal`                 | One line, in the agent's own words, phrased so it could be proven wrong                                                                                              |
-| Is that ok?                 | `acceptance`           | A **verbatim quote from the task spec** (whitespace-insensitive, ≥ 8 chars). A paraphrased or empty AC cannot pass, so the spec must contain testable criteria first |
-| Is that what we have to do? | `serves`, `outOfScope` | R/D/F/T refs that must exist in the store, plus explicit non-goals for this task                                                                                     |
-| Is this the way we do it?   | `commands`             | The exact checks that will prove the work — the same names the review will record                                                                                    |
+Every `readiness_set` adds an append-only revision carrying a spec hash. Editing the task makes the drill `readiness-stale`, so the next `in-progress` write is refused until it is re-recorded. Under `enforce`, both `task_update(status:"in-progress")` and `task_create(status:"in-progress")` require a matching drill.
 
-- **Append-only revisions.** Every `readiness_set` adds a revision; `readiness_get` returns the latest plus the gate. A task spec edited after the drill is `readiness-stale` (the spec hash no longer matches), so a changed task must be re-briefed.
-- **The quote is a structural check, not a vibe.** `acceptance` must appear in the spec after whitespace normalization. That single rule makes "the button exists" and "works correctly" fail before code is written.
-- **Policy is explicit.** `HARNESS_READINESS_GATE=warn` (default) allows the transition but counts `missing`/`stale` drills in `overview`; `enforce` refuses `task_update(status:"in-progress")` (including re-asserting it) and `task_create(status:"in-progress")` with `readiness-required`/`readiness-stale`. A spec edit is allowed but marks the drill stale, so the next in-progress write is refused until it is re-recorded; `off` disables the check.
-- **Fresh context reads it.** The author writes the drill; the exit-gate reviewer compares it with the actual diff — a drill that claims one thing while the diff does another is a review finding. The `readiness-brief` prompt renders the task spec, the plan requirements and the recent D-refs so the brief is built from store state, not memory.
+## Adversarial review gate (red-team gate)
 
-This is why it is not a self-administered quiz: the value is the durable, machine-checkable artifact plus an independent reader, not the act of asking "did I understand?".
-
-## Adversarial code review gate (red-team gate)
-
-A prompt that says "review the diff" fails in both directions: it misses bugs (one soft pass, no spec) and invents them (plausible findings nobody refuted). The gate separates those jobs and makes the result a state transition the task cannot skip.
+The gate separates finding bugs from confirming them, and makes the result a state transition the task cannot skip.
 
 ```
 in-progress
    ↓
-review_start        oracle + scope + risk tier (task must be in-progress)
+review_start      oracle + scope + risk tier
    ↓
-HUNTING             fresh finders append candidates; no severity, no fixes
+HUNTING           fresh finders append candidates (no severity, no fixes)
    ↓
-REFUTING            skeptics try to kill each candidate; confirmed/refuted/plausible
+REFUTING          isolated skeptics try to kill each candidate
    ↓
-FIXING              only survivors; fix the class, not the line
+FIXING            only survivors; fix the class, not the line
    ↓
-RE-REVIEW           new round, delta scope; fingerprints prevent repeats
+RE-REVIEW         new round, delta scope; fingerprints dedupe
    ↓
-VERIFIED            review_close + task_update(done, headSha)
+VERIFIED          review_close + task_update(done, headSha)
 ```
 
-**Rules the server enforces**
+Rules the server enforces:
 
-- **One review per task, max 3 rounds.** A new round is refused while candidates are unrefuted or findings are unresolved; round 4 requires escalation, not another automatic pass.
-- **Candidates are not findings.** Every candidate needs `file:line`, a claim, a concrete failure mode (state + input → wrong outcome) and quoted evidence. Style/cleanup without a failure mode is rejected.
-- **Refutation is a separate phase.** The skeptic sees the claim and evidence, not the finder's reasoning. Blockers/majors need two confirming refuters; a single confirmation leaves the finding `plausible`, so the safe fix can still proceed. Framework/ORM claims must be settled by running code.
-- **Fixes need a later round.** A finding marked `fixed` in round N cannot be verified by closing round N; `review_close` refuses until a later round re-reviews the delta. Waivers and rejections are closed with a recorded reason; waivers require a `decision_append` D-ref.
-- **Clean is evidence, not silence.** `review_coverage` records the files each lens examined. `review_close` requires correctness for low risk, correctness + tests for medium, and correctness + tests + security for high.
-- **The reviewed head is the completed head.** `task_update(done)` requires the same `headSha` that `review_close` verified — and the same `diffHash` when the review recorded one. A new commit (or a changed worktree, when the diff hash is used) is `review-stale` until the delta is reviewed.
-- **No silent completion.** `task_create(status:"done")` is refused under `enforce`; the only escapes are a verified review or an explicit `exempt` review with a summary (plus a decision when the risk is medium/high or the review was escalated).
+- **One review per task, max three rounds.** A new round is refused while candidates are unrefuted or findings unresolved; a fourth round requires escalation.
+- **Candidates are not findings.** Each needs `file:line`, a claim, a concrete failure mode, and quoted evidence. Style without a failure mode is rejected.
+- **Refutation is a separate phase.** Blockers and majors need two confirming refuters; a single confirmation leaves the finding `plausible` so the safe fix can proceed.
+- **Fixes need a later round.** A finding marked `fixed` cannot be verified by closing the same round; the delta must be re-reviewed.
+- **Clean is evidence, not silence.** Coverage records the files each lens examined. Required lenses: correctness for low risk, correctness + tests for medium, correctness + tests + security for high.
+- **The reviewed head is the completed head.** `task_update(done)` requires the `headSha` (and `diffHash` when recorded) that the review verified.
+- **No silent completion.** The only exits are a verified review or an explicit `exempt` review with a summary, plus a recorded decision when risk is medium/high or the review was escalated.
 
-**Risk tiers** — derived from `changedPaths`/`linesChanged` when not passed, not from the author:
+**Risk tiers** are derived from `changedPaths` / `linesChanged` when not supplied.
 
-| Tier     | Typical change                                                  | Required lenses              | Rigor                                                               |
-| -------- | --------------------------------------------------------------- | ---------------------------- | ------------------------------------------------------------------- |
-| `low`    | docs, copy, additive behind a flag                              | correctness                  | one finder, one refuter                                             |
-| `medium` | ordinary product code                                           | correctness, tests           | fresh context                                                       |
-| `high`   | auth, billing, migrations, CI, infra, public schema, >800 lines | correctness, tests, security | fresh context + 2-of-3 on blockers/majors + human/decision sign-off |
+| Tier     | Typical change                                                  | Required lenses              |
+| -------- | --------------------------------------------------------------- | ---------------------------- |
+| `low`    | docs, copy, additive behind a flag                              | correctness                  |
+| `medium` | ordinary product code                                           | correctness, tests           |
+| `high`   | auth, billing, migrations, CI, infra, public schema, >800 lines | correctness, tests, security |
 
-**Trust boundary**: the server cannot spawn reviewers or read the diff. It enforces that a structurally complete review artifact exists, matches the declared head, covers the required lenses, and has no unresolved survivors — a commitment and audit gate, not a security boundary. Fabricating one should cost more than reviewing. The prompts (`code-review`, `review-refute`, `review-triage`, `review-recap`, `task-completion`) carry the reviewer discipline; `review_health` makes skipped or stale reviews visible.
+**Trust boundary**: the server does not spawn reviewers or read the diff. It enforces that a structurally complete review artifact exists, matches the declared head, covers the required lenses, and has no unresolved survivors. It is a commitment and audit gate, not a security boundary.
 
-## The session protocol this implements
+## Optional: Oracle review pass
 
-1. **Start**: `overview` (dashboard) + `handoff_get` + `task_next` — read before writing any code; `fact_search` what is already known about the area you are about to touch. Then run the readiness drill for the named task (`readiness_get` → `readiness_set`, or the `readiness-brief` prompt): restated goal, quoted AC, refs, out-of-scope, proving commands. The server ships this as the `session-start` MCP prompt, so clients that render prompts start on the ritual automatically.
-2. **During**: flip task status at every state change; record binding rules with `decision_append` and observations/gotchas with `fact_add` (linked to the relevant task/entity) the moment they are discovered; re-confirm re-observed facts with `fact_confirm`; keep the plan true with `plan_put`.
-3. **Before done**: run the project checks; `review_start` with the task AC as the oracle; hunt with fresh-context finders; refute every candidate with isolated skeptics; fix the survivors (or waive with a decision); record checks/coverage; re-review the delta; `review_close`; then `task_update(status:"done", headSha, diffHash)` — the gate refuses the transition otherwise.
-4. **End**: `session_log_add` (one line, including the review ref and verdict), refresh `handoff_set` sections — the delta is recorded even if the session dies right after.
+`oracle-review` is an optional behavioral pass that runs alongside the adversarial gate; it does not change any gate requirement. It uses [TanStack Oracles](https://tanstack.com/blog/introducing-tanstack-oracles) to state one law from the task acceptance criteria, generate histories, compare production against an independent model, and shrink any disagreement to a minimal reproduction.
 
-## The skill
-
-The methodology lives in `skill/work-planning/SKILL.md`. Edit it here and install into the global skills directory with:
+The process always begins by downloading the latest Oracles explorer skill:
 
 ```bash
-pnpm skill:install          # copies every skill/ subfolder into ~/.kilocode/skills
-pnpm skill:check            # verifies sync without writing (exit 1 = out of sync)
+pnpm oracle:fetch    # fresh download; prints the path, byte count and sha256
 ```
 
-Target directory can be overridden with `--dest <dir>` or `KILO_SKILLS_DIR`. Checks and installs are content-verified (byte compare + stale-file detection): a successful install guarantees the destination equals this folder.
+The script writes to the OS temp directory, overwrites the previous copy on every invocation, and fails if the response is not a non-empty Oracles skill. The `oracle-review` prompt embeds the canonical `raw.githubusercontent.com/TanStack/oracles/...` URL and instructs the agent to fetch it before every run, even if it already ran earlier in the session.
+
+Oracle output feeds the existing tools; no new tables or tools are involved:
+
+| Oracles output                   | Recorded with                                                    |
+| -------------------------------- | ---------------------------------------------------------------- |
+| Law + authority                  | Task spec and `decision_append` refs                             |
+| Shrunk disagreement              | `review_record_findings` (`failureMode`, `evidence`, `classKey`) |
+| Oracle run (seed, command, exit) | `review_check` as `oracle:<law-id>`                              |
+| Exercised laws                   | `review_coverage` under the `tests` lens                         |
+| Missed bug or mutation gap       | `classScan` and a `review_health` follow-up                      |
+
+Use it when a task changes stateful behavior — ordering, incremental updates, dependency resolution, ref allocation, transactionality, visibility filters, import/export — where a small model can compute expected results independently. A passing oracle is not coverage: record the run and keep hunting the required lenses.
+
+## Work-planning skill
+
+The methodology lives in `skill/work-planning/SKILL.md`: research → verified plan → session-ready tasks → living tracker → reiteration passes. The skill is the method; this server is the state.
+
+```bash
+pnpm skill:install   # copy skill/ into ~/.kilocode/skills
+pnpm skill:check     # verify sync without writing (exit 1 = out of sync)
+```
+
+Override the destination with `--dest <dir>` or `KILO_SKILLS_DIR`. Installs are byte-verified and detect stale files.
+
+## Development
+
+```bash
+pnpm dev         # tsx watch, stdio
+pnpm build       # tsc -p tsconfig.build.json
+pnpm start       # node dist/index.js
+pnpm lint        # biome check
+pnpm lint:fix    # biome check --write
+pnpm typecheck   # tsc --noEmit
+pnpm test        # vitest run
+pnpm oracle:fetch # download the latest Oracles explorer skill
+```
+
+Project layout:
+
+```
+src/
+  index.ts              entry point, stdio transport, lifecycle
+  config.ts             env parsing, version, gate modes
+  store.ts              HarnessStore wiring + overview/search aggregation
+  db/                   database open/close, migrations
+  repositories/         one module per domain (tasks, decisions, facts, graph, …)
+  mcp/                  server, tools/, resources, prompts
+test/                   unit, property, portability, migrations, readiness, knowledge, contracts
+scripts/                skill install and Oracles skill fetch
+skill/work-planning/    the installable skill
+```
+
+Contract and migration safety: tool/resource/prompt changes fail the surface snapshot in `test/contracts`; migrations are exercised by upgrading a populated v1 fixture. Re-record the contract snapshot deliberately when the surface changes:
+
+```bash
+pnpm exec vitest run -u test/contracts.test.ts
+```
+
+## Design notes
+
+- Append-only invariants live in the API surface: there are no mutation tools for logs or facts, and `D` / `F` refs are immutable.
+- Statuses, fact kinds, fact origins, review phases, lenses, and severities are `CHECK`-constrained in SQLite; `facts.supersedes` format is enforced by a schema trigger.
+- The plan and handoff use fractional ordering columns so insertions stay O(1).
+- Facts are indexed by an FTS5 external-content table (porter tokenizer) kept in sync by triggers; the knowledge graph is traversed with recursive CTEs.
+- Deleting a task or plan section cleans its links and nulls dependent `facts.task_id`; deleting a task abandons its open review.
+- The package has no imports from the surrounding repository; it builds and gates anywhere.
 
 ## Releasing
 
-Versions live in `package.json` and `src/config.ts` (`SERVER_VERSION`) — bump both. The changelog is `CHANGELOG.md` (Keep a Changelog format).
+Bump the version in both `package.json` and `src/config.ts` (`SERVER_VERSION`), then:
 
 ```bash
 pnpm lint && pnpm typecheck && pnpm test && pnpm build
@@ -243,16 +316,4 @@ git tag v0.3.0 && git push origin main v0.3.0
 docker build -t mcp-project-memory:0.3.0 -t mcp-project-memory:latest .
 ```
 
-Never push a schema change without a migration entry: `test/migrations.test.ts` upgrades a populated v1 fixture, so an applied-but-untested migration fails the suite. Tool/resource/prompt contract changes show up as a failed `test/contracts` snapshot — review the diff and re-record it deliberately (`pnpm exec vitest run -u test/contracts.test.ts`), because consumers are AI agents that code against that surface.
-
-## Moving this folder out
-
-The package is standalone: its own `package.json` (private, pnpm lockfile), tsconfig (strict, NodeNext, `noEmit` typecheck + build config), Biome config, vitest suite, Dockerfile. It has **no imports from the surrounding repo** — move the folder anywhere and the gates still run:
-
-```bash
-pnpm install && pnpm lint && pnpm typecheck && pnpm test && pnpm build
-```
-
-One deviation from the parent repo's style: `exactOptionalPropertyTypes` stays off here — the MCP SDK's zod-derived handler args are typed `T | undefined` per optional key, and mirroring that inside every repository input type adds ceremony with no behavior change. Everything else (`strict`, `noUncheckedIndexedAccess`, `verbatimModuleSyntax`) is untouched.
-
-Design notes: append-only invariants live in the API surface (no mutation tools for logs, immutable D-refs and F-refs); statuses and fact kinds/origins are CHECK-constrained in SQLite, and `facts.supersedes` format is enforced by a schema-level trigger (migration 3); the review gate is migration 4 (`reviews`, `review_findings`, `review_refutations`, `review_checks`, `review_coverage`), with phases and statuses CHECK-constrained, per-task rounds capped in the repository, and a `tasks_ad_reviews` trigger that abandons an open review when its task is deleted; the readiness drill is migration 5 (`readiness_checks`, append-only revisions with a spec hash, cascading on task delete); ref allocation runs inside `BEGIN IMMEDIATE` with a unique-violation retry, so two writers cannot mint the same ref; the plan/handoff use fractional/ordering columns so insertions between sections stay O(1); facts are indexed by an FTS5 external-content table (porter tokenizer) kept in sync by triggers, and the knowledge graph is traversed with recursive CTEs — all inside the one SQLite file, zero native deps; entities are never garbage-collected (unlinking removes the edge, not the node — `entity_merge` folds aliases); the dev workflow runs the exact same server through `tsx` (`pnpm dev` → stdio watch mode) with `DATA_DIR` pointing wherever the consuming repo wants.
+`CHANGELOG.md` follows Keep a Changelog. Never ship a schema change without a migration entry and its upgrade test.

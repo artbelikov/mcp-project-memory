@@ -1759,6 +1759,16 @@
       ]
     },
     {
+      "name": "oracle-review",
+      "arguments": [
+        {
+          "name": "taskId",
+          "required": true,
+          "description": null
+        }
+      ]
+    },
+    {
       "name": "review-refute",
       "arguments": [
         {
