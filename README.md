@@ -318,7 +318,7 @@ Use it when a task changes stateful behavior — ordering, incremental updates, 
 
 ## Work-planning skill
 
-The methodology lives in `skill/work-planning/`: a compact `SKILL.md` core plus targeted references loaded on demand (`references/planning.md`, `readiness.md`, `review.md`, `knowledge.md`, `recovery.md`, and optional `ui.md` tied only to the deferred T42 read-only viewer). The core follows D14 structured criteria with legacy quote fallback, D15 risk tiers and the verification-only pass, actual server profiles, real session tool names (`session_resume` once at startup, `session_close` or legacy `session_log_add` + `handoff_set` at end), and no universal one-task-per-session rule. It preserves D4's conditional file-artifact fallback only when the MCP server is genuinely unavailable and says so explicitly instead of using blanket file fallbacks.
+The methodology lives in `skill/work-planning/`: a compact `SKILL.md` core plus targeted references loaded on demand (`references/planning.md`, `readiness.md`, `review.md`, `knowledge.md`, `recovery.md`). The core follows D14 structured criteria with legacy quote fallback, D15 risk tiers and the verification-only pass, actual server profiles, real session tool names (`session_resume` once at startup, `session_close` or legacy `session_log_add` + `handoff_set` at end), and no universal one-task-per-session rule. It preserves D4's conditional file-artifact fallback only when the MCP server is genuinely unavailable and says so explicitly instead of using blanket file fallbacks.
 
 ```bash
 pnpm skill:install   # validate frontmatter, stage atomically, then install into ~/.kilocode/skills

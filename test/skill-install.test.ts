@@ -54,7 +54,7 @@ describe('skill install', () => {
     expect(installed.stdout).toContain('frontmatter validated')
     const target = path.join(dest, 'work-planning')
     expect(await readFile(path.join(target, 'SKILL.md'), 'utf8')).toContain('name: work-planning')
-    for (const reference of ['planning', 'readiness', 'review', 'knowledge', 'recovery', 'ui']) {
+    for (const reference of ['planning', 'readiness', 'review', 'knowledge', 'recovery']) {
       expect(await readFile(path.join(target, 'references', `${reference}.md`), 'utf8')).toContain(
         '#',
       )
@@ -209,7 +209,7 @@ describe('work-planning skill content', () => {
     expect(core).toContain('references/review.md')
     expect(core).toContain('references/knowledge.md')
     expect(core).toContain('references/recovery.md')
-    expect(core).toContain('references/ui.md')
+    expect(core).not.toContain('references/ui.md')
     expect(core).toContain('session_resume')
     expect(core).toContain('session_close')
     expect(core).toContain('D4 conditional fallback')
@@ -227,7 +227,6 @@ describe('work-planning skill content', () => {
       'readiness.md',
       'recovery.md',
       'review.md',
-      'ui.md',
     ])
     const readiness = await readFile(path.join(skillRoot, 'references', 'readiness.md'), 'utf8')
     expect(readiness).toContain('D14')
@@ -245,9 +244,5 @@ describe('work-planning skill content', () => {
     expect(recovery).toMatch(/Do \*\*not\*\* duplicate\s+startup\s+reads/)
     expect(recovery).toContain('D4 conditional file fallback')
     expect(recovery).toContain('unavailable')
-    const ui = await readFile(path.join(skillRoot, 'references', 'ui.md'), 'utf8')
-    expect(ui).toContain('T42')
-    expect(ui).toContain('optional')
-    expect(ui).toContain('read-only')
   })
 })

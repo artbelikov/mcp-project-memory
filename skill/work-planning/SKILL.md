@@ -4,7 +4,7 @@ description: >
   Compact planning and tracking core for the project-memory MCP server: harvest
   requirements, write a verified plan and session-sized tasks, run readiness and
   adversarial review gates, keep linked knowledge current, and resume/close sessions.
-  Load focused references (planning, readiness, review, knowledge, recovery, optional UI)
+  Load focused references (planning, readiness, review, knowledge, recovery)
   on demand. Use when starting a project or feature, when the user asks for a plan,
   roadmap, or task breakdown, or when coordinating work across sessions.
 ---
@@ -28,7 +28,6 @@ Read only the reference you need for the current step:
 | `references/review.md` | Finishing a task: risk tiers (D15), review state machine, refutation, fixes, verification-only pass, criteria verification, close/completion. |
 | `references/knowledge.md` | Recording or retrieving decisions/facts, graph links, visibility, health, context assembly. |
 | `references/recovery.md` | Session startup/resume/checkpoint/close, interruption/drift recovery, legacy log/handoff fallback, D4 conditional file fallback, diagnostics. |
-| `references/ui.md` | Optional UI guidance, tied to the deferred T42 viewer only; not a default task gate. |
 
 Do not preload every reference into context; open the one matching the current phase.
 

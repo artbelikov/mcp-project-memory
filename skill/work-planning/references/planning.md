@@ -30,7 +30,7 @@
    conflict is recorded. Record each probed behavior as `fact_add` (`kind: "api-fact"`,
    `origin: "user"` when observed live) linked to the relevant entity.
 3. For UI work only when the user asks for it, capture real reference screenshots and a
-   visual spec; see `ui.md`.
+   visual spec.
 4. Verify tooling versions live before pinning; log numbers in `verified-facts`; check
    breaking changes for recently released packages.
 

@@ -96,8 +96,8 @@ and the project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.
   instructions using only advertised tools, and profile tests verify every rendered
   prompt/resource stays within its profile's tool set and reads successfully (CR30).
 - **Compact work-planning skill and validated installer (T31)**: the skill is now a short core
-  with on-demand `references/` for planning, readiness (D14), review (D15), knowledge, recovery
-  and optional UI (tied only to deferred T42). Obsolete universal one-task-per-session,
+  with on-demand `references/` for planning, readiness (D14), review (D15), knowledge, and
+  recovery. Obsolete universal one-task-per-session,
   duplicated startup-read and blanket file-fallback instructions are removed while D4's
   conditional fallback when MCP is unavailable is preserved; prompts, README and the rules
   boundary enumerate product defaults versus personal/workspace `rules/*.md` ownership. The
