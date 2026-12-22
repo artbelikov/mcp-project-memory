@@ -1,6 +1,8 @@
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import { z } from 'zod'
 import {
+  encodeFactOffsetCursor,
+  encodeFactPageCursor,
   FACT_KINDS,
   FACT_ORIGINS,
   type FactKind,
@@ -10,11 +12,13 @@ import { TRAVERSAL_DIRECTIONS, type TraversalDirection } from '../../repositorie
 import type { HarnessStore } from '../../store.js'
 import {
   MAX_FACT_BODY_LENGTH,
+  MAX_FACT_CONFLICT_FIELD_LENGTH,
   MAX_FACT_NOTE_LENGTH,
   MAX_FACT_TITLE_LENGTH,
   MAX_LINK_REL_LENGTH,
   MAX_SEARCH_QUERY_LENGTH,
 } from '../../util.js'
+import { buildBoundedPage, LIST_PAGE_MAX_BYTES } from '../response.js'
 import { asToolResult, guard } from '../support.js'
 
 export function registerKnowledgeTools(server: McpServer, store: HarnessStore): void {
@@ -23,7 +27,7 @@ export function registerKnowledgeTools(server: McpServer, store: HarnessStore): 
     {
       title: 'Record knowledge fact',
       description:
-        'Record a durable piece of project knowledge the moment you discover it — a gotcha, an observed API behavior, an insight, or a note (title ≤160 chars, body ≤8000 chars). A stable F-number is auto-assigned and IMMUTABLE; the log is append-only. Use `decision_append` instead for binding rules/choices with rationale; facts are observations and quirks, and they LINK to the things they are about. `kind`: gotcha | api-fact | insight | note. `origin`: user (stated by a human) or agent (inferred by you, default) — user facts rank higher. `confidence` 0..1 down-ranks uncertain inferences. Pass `links` to attach relations in the same call (e.g. {rel:"affects", dst:"entity:storage-layer"}, {rel:"discovered-in", dst:"task:T3"}); dst is a typed ref fact:F1 | decision:D5 | task:T3 | plan:scope | entity:name (entities are auto-created, name ≤120 chars). `supersedes` retires an older fact by reference instead of editing history. `validFrom`/`validTo` (YYYY-MM-DD) bound when the fact is true; expired and superseded facts are hidden from search by default. The result includes `similar` existing facts — check them and supersede rather than duplicating.',
+        'Record a durable piece of project knowledge the moment you discover it — a gotcha, an observed API behavior, an insight, or a note (title ≤160 chars, body ≤8000 chars). A stable F-number is auto-assigned and IMMUTABLE; the log is append-only. Use `decision_append` instead for binding rules/choices with rationale; facts are observations and quirks, and they LINK to the things they are about. `kind`: gotcha | api-fact | insight | note. `origin`: user (stated by a human) or agent (inferred by you, default) — user facts rank higher. `confidence` 0..1 down-ranks uncertain inferences. Pass `links` to attach relations in the same call (e.g. {rel:"affects", dst:"entity:storage-layer"}, {rel:"discovered-in", dst:"task:T3"}); dst is a typed ref fact:F1 | decision:D5 | task:T3 | plan:scope | entity:name (entities are auto-created, name ≤120 chars). `supersedes` retires an older fact by reference instead of editing history. `validFrom`/`validTo` (YYYY-MM-DD) bound when the fact is true; expired and superseded facts are hidden from search by default. Optional `subject`/`attribute`/`value` (all three together) and `environment` give explicit conflict metadata: same subject+attribute+environment with overlapping validity and different values is flagged as a conflict, never merged; different environments or non-overlapping periods stay distinct. The result includes `similar` existing facts — check them and supersede rather than duplicating.',
       inputSchema: {
         kind: z.enum(FACT_KINDS),
         title: z
@@ -38,6 +42,28 @@ export function registerKnowledgeTools(server: McpServer, store: HarnessStore): 
         supersedes: z.string().optional(),
         validFrom: z.string().optional(),
         validTo: z.string().optional(),
+        subject: z
+          .string()
+          .optional()
+          .describe(
+            `Conflict subject; max ${MAX_FACT_CONFLICT_FIELD_LENGTH} chars (requires attribute and value)`,
+          ),
+        attribute: z
+          .string()
+          .optional()
+          .describe(
+            `Conflict attribute; max ${MAX_FACT_CONFLICT_FIELD_LENGTH} chars (requires subject and value)`,
+          ),
+        value: z
+          .string()
+          .optional()
+          .describe(
+            `Conflict value; max ${MAX_FACT_CONFLICT_FIELD_LENGTH} chars (requires subject and attribute)`,
+          ),
+        environment: z
+          .string()
+          .optional()
+          .describe(`Conflict environment scope; max ${MAX_FACT_CONFLICT_FIELD_LENGTH} chars`),
         links: z
           .array(
             z.object({
@@ -63,6 +89,10 @@ export function registerKnowledgeTools(server: McpServer, store: HarnessStore): 
         supersedes?: string
         validFrom?: string
         validTo?: string
+        subject?: string
+        attribute?: string
+        value?: string
+        environment?: string
         links?: { rel: string; dst: string }[]
       }) => asToolResult(store.facts.append(args)),
     ),
@@ -73,7 +103,7 @@ export function registerKnowledgeTools(server: McpServer, store: HarnessStore): 
     {
       title: 'Get fact',
       description:
-        'Fetch one fact by its exact F-number, including its body, provenance, validity window, what it supersedes, every typed link touching it, and its confirmation history (all `fact_confirm` re-verifications with `lastConfirmedAt`).',
+        'Fetch one fact by its exact F-number, including its body, provenance, validity window, explicit conflict metadata and `conflictsWith` refs, lifecycle markers (`status`, `expired`, `future`, `superseded`, `disputed`, `qualified`), what it supersedes, every typed link touching it, its append-only event history (dispute/qualify/supersede/resolve), and its confirmation history (all `fact_confirm` re-verifications with `lastConfirmedAt`).',
       inputSchema: { ref: z.string() },
       annotations: { readOnlyHint: true },
     },
@@ -130,7 +160,7 @@ export function registerKnowledgeTools(server: McpServer, store: HarnessStore): 
     {
       title: 'Search knowledge',
       description:
-        'Ranked full-text search over the knowledge base (FTS5 + bm25, porter-stemmed, so "polling" matches "polls"). Tolerates paraphrase far better than substring search. Results carry a snippet and a rank; user-stated and high-confidence facts rank above uncertain agent inferences; superseded and expired facts are hidden unless `includeSuperseded` is true. Filter by `kind`, `origin`, `taskId`, or `entity` (facts linked to that component/file/technology). Paginate with `limit` + `offset` (offset defaults to 0). Omit `query` to list recent facts; a non-empty `query` is ≤120 chars. Consult this BEFORE touching a component or repeating an investigation — the answer may already be recorded.',
+        'Ranked full-text search over the knowledge base (FTS5 + bm25, porter-stemmed, so "polling" matches "polls", and Unicode terms such as 搜索 reach FTS; non-Latin substrings also match). Exact F-number queries resolve first; entity `alias-of` graph links and alias phrases expand recall for aliases and paraphrases, while stemming stays lexical. Results are bounded projections: each fact carries a body preview (≤200 chars, bodyChars, bodyTruncated), a snippet, rank, conflict metadata (`subject`/`attribute`/`value`/`environment`, `conflict`, `conflictsWith`), and distinct lifecycle markers (`status`, `stale`, `needsVerification`, `expired`, `future`, `superseded`, `disputed`, `qualified`) — use fact_get for the full body, links, events and confirmations. Conflicting facts with the same subject+attribute+environment and overlapping validity are flagged separately, never merged; different environments or periods stay distinct. User-stated and high-confidence facts rank above uncertain agent inferences; facts superseded by a currently valid successor and expired facts are hidden by default. `includeSuperseded` keeps date-valid history, `includeExpired` adds expired/future facts, and `includeHistory` returns every row with status flags. Filter by kind, origin, taskId, or entity (aliases resolve through `alias-of`). Deterministic pagination: pass limit and follow nextCursor (legacy offset still works); total counts matches and truncated marks a shortened response. Omit query to list recent facts; a non-empty query is ≤120 chars. Consult this BEFORE touching a component or repeating an investigation — the answer may already be recorded.',
       inputSchema: {
         query: z
           .string()
@@ -141,8 +171,14 @@ export function registerKnowledgeTools(server: McpServer, store: HarnessStore): 
         taskId: z.string().optional(),
         entity: z.string().optional(),
         includeSuperseded: z.boolean().optional(),
+        includeExpired: z.boolean().optional(),
+        includeHistory: z.boolean().optional(),
         limit: z.number().int().min(1).max(50).optional(),
         offset: z.number().int().min(0).optional(),
+        cursor: z
+          .string()
+          .optional()
+          .describe('Opaque continuation cursor from a previous fact_search nextCursor'),
       },
       annotations: { readOnlyHint: true },
     },
@@ -154,10 +190,127 @@ export function registerKnowledgeTools(server: McpServer, store: HarnessStore): 
         taskId?: string
         entity?: string
         includeSuperseded?: boolean
+        includeExpired?: boolean
+        includeHistory?: boolean
         limit?: number
         offset?: number
-      }) => asToolResult({ facts: store.facts.search(args) }),
+        cursor?: string
+      }) => {
+        const page = store.facts.searchPage(args)
+        return asToolResult(
+          buildBoundedPage({
+            key: 'facts',
+            items: page.facts,
+            total: page.total,
+            hasMore: page.hasMore,
+            cursorOf: (fact, index) =>
+              page.ranked
+                ? encodeFactOffsetCursor(page.offset + index + 1)
+                : encodeFactPageCursor(fact.ref),
+            maxBytes: LIST_PAGE_MAX_BYTES,
+            fieldTruncated: page.facts.some((fact) => fact.bodyTruncated),
+          }),
+        )
+      },
     ),
+  )
+
+  server.registerTool(
+    'fact_dispute',
+    {
+      title: 'Dispute a fact',
+      description:
+        'Append a dispute event for an existing fact without editing it. Records provenance (`origin`, `note`, optional conflicting `targetRef`) and marks the fact `disputed: true` / `status: "disputed"` across search, context and history while preserving the original fact. Resolve with `fact_resolve`; supersede with `fact_supersede` when one value wins.',
+      inputSchema: {
+        ref: z.string().describe('Exact F-number of the fact (e.g. F12)'),
+        note: z
+          .string()
+          .describe(`Why the fact is disputed; max ${MAX_FACT_NOTE_LENGTH} characters`),
+        origin: z.enum(FACT_ORIGINS).optional(),
+        targetRef: z.string().optional().describe('Optional conflicting fact ref'),
+      },
+    },
+    guard((args: { ref: string; note: string; origin?: FactOrigin; targetRef?: string }) =>
+      asToolResult(store.facts.dispute(args.ref, args.note, args)),
+    ),
+  )
+
+  server.registerTool(
+    'fact_qualify',
+    {
+      title: 'Qualify a fact',
+      description:
+        'Append a qualification event (scope caveat, environment note, exception) for an existing fact without editing it. Preserves `origin`, `note`, optional `environment` and event history; the fact is marked `qualified: true`.',
+      inputSchema: {
+        ref: z.string().describe('Exact F-number of the fact (e.g. F12)'),
+        note: z
+          .string()
+          .describe(`Qualification or caveat; max ${MAX_FACT_NOTE_LENGTH} characters`),
+        origin: z.enum(FACT_ORIGINS).optional(),
+        environment: z
+          .string()
+          .optional()
+          .describe('Optional environment the qualification applies to'),
+      },
+    },
+    guard((args: { ref: string; note: string; origin?: FactOrigin; environment?: string }) =>
+      asToolResult(store.facts.qualify(args.ref, args.note, args)),
+    ),
+  )
+
+  server.registerTool(
+    'fact_resolve',
+    {
+      title: 'Resolve a disputed fact',
+      description:
+        'Append a resolution event for a disputed fact. Clears the active `disputed` marker while preserving the full dispute/resolution event history and provenance.',
+      inputSchema: {
+        ref: z.string().describe('Exact F-number of the fact (e.g. F12)'),
+        note: z
+          .string()
+          .describe(`Why the dispute is resolved; max ${MAX_FACT_NOTE_LENGTH} characters`),
+        origin: z.enum(FACT_ORIGINS).optional(),
+      },
+    },
+    guard((args: { ref: string; note: string; origin?: FactOrigin }) =>
+      asToolResult(store.facts.resolve(args.ref, args.note, args)),
+    ),
+  )
+
+  server.registerTool(
+    'fact_supersede',
+    {
+      title: 'Supersede a fact explicitly',
+      description:
+        'Append an explicit supersede event linking an existing fact to its currently valid successor fact (`supersededBy`). The predecessor becomes hidden from default search/context but remains visible with `superseded: true` / `status: "superseded"` in history and exact refs; the event history preserves provenance.',
+      inputSchema: {
+        ref: z.string().describe('Predecessor fact ref (F-number)'),
+        supersededBy: z.string().describe('Successor fact ref (F-number)'),
+        note: z
+          .string()
+          .optional()
+          .describe(`Optional supersession note; max ${MAX_FACT_NOTE_LENGTH} characters`),
+        origin: z.enum(FACT_ORIGINS).optional(),
+      },
+    },
+    guard((args: { ref: string; supersededBy: string; note?: string; origin?: FactOrigin }) =>
+      asToolResult(store.facts.supersede(args.ref, args.supersededBy, args)),
+    ),
+  )
+
+  server.registerTool(
+    'fact_history',
+    {
+      title: 'Fact history',
+      description:
+        'Read fact history including expired, future, superseded, disputed and qualified records with distinct status flags. Optionally scope to one `ref` to get its events; otherwise returns bounded newest facts and append-only events (dispute/qualify/supersede/resolve).',
+      inputSchema: {
+        ref: z.string().optional().describe('Optional exact F-number to scope the history'),
+        limit: z.number().int().min(1).max(200).optional(),
+      },
+      annotations: { readOnlyHint: true },
+    },
+    guard((args: { ref?: string; limit?: number }) => asToolResult(store.facts.history(args))),
   )
 
   server.registerTool(

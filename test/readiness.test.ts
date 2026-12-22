@@ -21,6 +21,7 @@ async function seedTask(
   options: { readinessGate?: 'off' | 'warn' | 'enforce' } = {},
 ): Promise<void> {
   harness = await createTestHarness(options)
+  await harness.ok('requirement_set', { ref: 'R1', text: 'the load balancer can poll /health' })
   await harness.ok('task_create', { id: 'T0', title: 'health endpoint', spec: SPEC })
 }
 
@@ -284,6 +285,19 @@ describe('readiness_set', () => {
       commands: ['pnpm test'],
     })
     expect(unknownSet).toBe('not-found: task "Z9" does not exist')
+
+    await harness.ok('task_create', { id: 'T2', title: 'archived task', spec: SPEC })
+    await harness.ok('task_delete', { id: 'T2' })
+    const archived = await harness.err('readiness_set', {
+      taskId: 'T2',
+      goal: 'g',
+      acceptance: 'AC1: GET /health returns 200',
+      outOfScope: ['none'],
+      commands: ['pnpm test'],
+    })
+    expect(archived).toBe(
+      'invalid: task "T2" is archived; the readiness drill runs before work starts, not on historical work',
+    )
   })
 })
 
@@ -471,51 +485,76 @@ describe('readiness staleness, health and import', () => {
     expect(imported.canStart).toBe(true)
   })
 
-  it('rejects importing a dump whose history cites a force-deleted task', async () => {
+  it('restores a dump whose history cites a force-archived task and preserves the citation', async () => {
     await seedTask()
     await harness.ok('task_create', { id: 'T1', title: 'served task', spec: SPEC })
     await drill({ serves: ['T1'] })
     await harness.ok('task_delete', { id: 'T1', force: true })
     const dump = (await harness.ok('harness_export')) as Record<string, unknown>
-    const rejected = await harness.err('harness_import', { data: dump, mode: 'replace' })
-    expect(rejected).toBe('not-found: task "T1" does not exist')
+    await harness.ok('harness_import', { data: dump, mode: 'replace' })
+    const citation = (await harness.ok('readiness_get', {
+      taskId: 'T0',
+    })) as ReadinessAssessment
+    expect(citation.record?.serves).toEqual(['T1'])
+    const archived = (await harness.ok('task_get', { id: 'T1' })) as TaskDetail
+    expect(archived.task.archivedAt).not.toBeNull()
   })
 
-  it('cascades the drill when the task is deleted', async () => {
+  it('reproduces F5 history 1: a superseded citation archives and restores cleanly', async () => {
+    await seedTask()
+    await harness.ok('task_create', { id: 'T1', title: 'cited task', spec: SPEC })
+    await drill({ serves: ['T1'] })
+    await drill({ serves: [] })
+    await harness.ok('task_delete', { id: 'T1' })
+    const dump = (await harness.ok('harness_export')) as Record<string, unknown>
+    await harness.ok('harness_import', { data: dump, mode: 'replace' })
+    const restored = (await harness.ok('readiness_get', { taskId: 'T0' })) as ReadinessAssessment
+    expect(restored.record?.revision).toBe(2)
+    expect(restored.record?.serves).toEqual([])
+    const archived = (await harness.ok('task_get', { id: 'T1' })) as TaskDetail
+    expect(archived.task.archivedAt).not.toBeNull()
+  })
+
+  it('retains the drill when the task is archived', async () => {
     await seedTask()
     await drill()
     await harness.ok('task_delete', { id: 'T0' })
     const count = (
       harness.db.prepare('SELECT COUNT(*) AS n FROM readiness_checks').get() as { n: number }
     ).n
-    expect(count).toBe(0)
+    expect(count).toBe(1)
+    const archived = (await harness.ok('task_get', { id: 'T0' })) as TaskDetail & {
+      readiness: ReadinessAssessment
+    }
+    expect(archived.task.archivedAt).not.toBeNull()
+    expect(archived.readiness.record?.revision).toBe(1)
   })
 
-  it('refuses to delete a task cited by another drill unless forced', async () => {
+  it('archives a task cited by another drill and keeps the citation valid', async () => {
     await seedTask()
     await harness.ok('task_create', { id: 'T1', title: 'served task', spec: SPEC })
     await drill({ serves: ['T1'] })
-    const blocked = await harness.err('task_delete', { id: 'T1' })
-    expect(blocked).toBe(
-      'blocked-by-dependents: task "T1" is cited by the readiness drill(s) of T0 — re-drill those tasks first, or pass force: true',
-    )
-    await harness.ok('task_delete', { id: 'T1', force: true })
+    await harness.ok('task_delete', { id: 'T1' })
     const remaining = (await harness.ok('task_get', { id: 'T0' })) as TaskDetail
     expect(remaining.task.id).toBe('T0')
     const citation = (await harness.ok('readiness_get', {
       taskId: 'T0',
     })) as ReadinessAssessment
     expect(citation.record?.serves).toEqual(['T1'])
+    const archived = (await harness.ok('task_get', { id: 'T1' })) as TaskDetail
+    expect(archived.task.archivedAt).not.toBeNull()
   })
 
-  it('lets a re-drill supersede a citation so the cited task can be deleted', async () => {
+  it('lets a re-drill supersede a citation and archives the cited task without freeing its id', async () => {
     await seedTask()
     await harness.ok('task_create', { id: 'T1', title: 'served task', spec: SPEC })
     await drill({ serves: ['T1'] })
     await drill({ serves: ['T0'] })
     await harness.ok('task_delete', { id: 'T1' })
-    const gone = await harness.err('task_get', { id: 'T1' })
-    expect(gone).toBe('not-found: task "T1" does not exist')
+    const archived = (await harness.ok('task_get', { id: 'T1' })) as TaskDetail
+    expect(archived.task.archivedAt).not.toBeNull()
+    const reuse = await harness.err('task_create', { id: 'T1', title: 'reuse' })
+    expect(reuse).toBe('conflict: task "T1" was archived; task ids are never reused')
   })
 
   it('selects the highest revision even when a lower revision is appended later', async () => {
@@ -546,8 +585,12 @@ describe('readiness staleness, health and import', () => {
     expect(latest.record?.revision).toBe(5)
     expect(latest.canStart).toBe(true)
 
-    const blocked = await harness.err('task_delete', { id: 'T1' })
-    expect(blocked.startsWith('blocked-by-dependents:')).toBe(true)
+    await harness.ok('task_delete', { id: 'T1' })
+    const archived = (await harness.ok('task_get', { id: 'T1' })) as TaskDetail
+    expect(archived.task.archivedAt).not.toBeNull()
+    const stillLatest = (await harness.ok('readiness_get', { taskId: 'T0' })) as ReadinessAssessment
+    expect(stillLatest.record?.revision).toBe(5)
+    expect(stillLatest.record?.serves).toEqual(['T1'])
   })
 })
 

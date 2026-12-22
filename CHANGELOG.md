@@ -9,12 +9,105 @@ and the project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.
 
 ### Added
 
+- **Reviewer A/B hardening across T36-T39**: conflict grouping now excludes only facts hidden by a currently-valid successor (future successors keep conflicts visible); `conflictsWith` lists only overlapping pairs; `fact_supersede` requires current successors and rejects supersession cycles at runtime/import/doctor; `fact_resolve`/`fact_qualify` clear unresolved conflict warnings while keeping history and dispute changes attention to an actionable `fact_resolve` action; import normalizes fact conflict metadata and event fields. T37 resume `relevantRefs` respects visibility, the corpus has 40 queries (18 tune / 22 held-out) including genuine non-alias lexical paraphrases, baseline/candidate share the top-5 MRR limit, and T40 recommendation numbers are derived per run (baseline 0.500 recall@5 / 0.475 MRR; candidate 1.000 / 0.975; held-out alias/paraphrase gain +0.667/+0.625; 0 misses; max 3417 bytes). T38 attention uses the injected clock, bounds per category with round-robin/truncated so later categories survive, exposes scoped handoff actions/details, validates required `note` on conflict actions, and `task_reclaim` recovers expired in-progress/blocked leases (reset todo + reclaim if ready, release/invalidate unready claims). T39 pins default `--prior-ref` to schema-v5 commit `b662c66` and exercises the real migrated-schema guard before audit/process start.
+- **Deterministic fact conflict metadata and lifecycle events (T36)**: migration 21 adds `facts.subject/attribute/value/environment` and append-only `fact_events` (dispute, qualify, supersede, resolve with origin/note/target/environment provenance). Same subject+attribute+environment with overlapping validity and different values is flagged (`conflict`, `conflictsWith`) separately and never merged; different environments or non-overlapping periods remain distinct. New `fact_dispute`/`fact_qualify`/`fact_resolve`/`fact_supersede`/`fact_history` tools plus distinct status markers (`expired`, `future`, `superseded`, `stale`, `disputed`, `qualified`) across `fact_search`, context, resources and `fact_history`, with `includeSuperseded`/`includeExpired`/`includeHistory`. Export/import validates and round-trips conflict metadata and events; v5 upgrade preserves rows with null metadata.
+- **Offline retrieval evaluation and alias/paraphrase ranking (T37)**: explicit `alias-of` entity links (no silent data migration) expand retrieval in `fact_search`, entity filters, task context and resume relevant refs; exact `F`-ref queries resolve first. `src/evaluation/retrieval.ts` freezes 38 labeled queries (18 tune / 20 held-out) covering exact ID, alias, paraphrase, multilingual, stale, conflict and unrelated; predeclared recall@5/MRR/response-bytes/latency metrics and `pnpm retrieval:eval` show baseline lexical recall@5 0.474 / MRR 0.447 vs candidate 1.000 / 0.974 with held-out alias/paraphrase recall +0.80 and MRR +0.75, max response 3417 bytes, zero misses, and T40 go/no-go recommendation. Exact-ID and visibility tests guard against regression.
+- **Integrated diagnostics, attention and profile polish (T38)**: `project_doctor` adds `expired-claims` and `knowledge-conflicts` plus active `profile`; expired claim, knowledge conflict, missing check and stale handoff details/actions align across doctor, `session_resume` `attention`, `task_get`/task resource `attention` and context conflict markers. Clean projects stay quiet (no warnings/attention; resume omits attention when only obligations apply); heavy doctor/dump/FTS work stays out of startup/resume. Profile discovery parity and schema byte budgets validated on final profiles (67 tools all/admin; memory 36; development 62; strict 63; contract snapshots updated), and obsolete `overview`/`task_next` startup instructions reconciled to `session_resume` once.
+- **Release, migration and rollback rehearsal (T39)**: `scripts/release-rehearsal.mjs` / `pnpm release:rehearse` (temp-only, no publishing or live migration) builds the prior schema-v5 binary from a git ref, seeds v5, upgrades a copy to schema 21 preserving legacy rows, exercises backup/restart/interrupted resume/two-process concurrent claim/verified review completion/atomic close, restores matching pre-upgrade backup into a clean directory with the prior binary (guarded never to run old binary on migrated schema), runs offline skill install/check, and maps R1-R9 evidence while listing deferred T40-T42. `--docker` rehearses isolated named-volume clean restart and populated v5 upgrade/backup/restart; Node/Docker prerequisites are documented in README. Portability test exercises the direct-Node rehearsal; `--docker` rehearsal passed on the development host.
+- **T33–T35 reviewer hardening**: archive/delete now requires a live claim token for claimed or quarantined tasks; reclaim enforces todo + dependency-ready; active claims normalize deterministically on both sides for idempotent preview/merge/replace; session_close returns effective scoped handoff on response and replay, scopes top-level claimToken strictly to the session task with distinct target token propagation; import rejects live task-scoped handoff rows for archived/missing tasks; process-death test aborts a real child process via SIGKILL without graceful DB close; stdio two-process races synchronize through an explicit file/transaction barrier preload instead of unsynchronized Promise.all.
+- **Atomic task claims and leases (T33)**: migration 19 adds `task_claims`; new `task_claim`/`task_renew`/`task_release`/`task_reclaim` tools claim only dependency-ready todo tasks, enforce one active owner/token/TTL (injectable deterministic clock; optional `HARNESS_CLOCK_FILE`/`HARNESS_CLOCK_ISO` for stdio replay), quarantine expired leases until reclaim, and propagate claimToken validation across task/readiness/review/session/handoff/criteria paths. Archived claims and restored/imported active claims are invalidated, unclaimed legacy tasks stay usable, resume never claims, and claim state round-trips with an explicit restore rule. Contracts, prompts, portability, migrations and multi-worker barrier tests updated.
+- **Scoped, revisioned handoff and atomic stale close (T34)**: migration 20 rebuilds `handoff_sections` with global/project/task/worktree scopes (safe labels, no absolute paths), precedence global < project < worktree < task, per-scope/name revisions with expectedRevision conflict checks, text-preserving append, preserved global sections, explicit task-scope retirement on archive/delete, effective scoped handoff in resolve/close, atomic rollback of stale session_close log/transition, and validated import/export round-trip.
+- **Deterministic multi-process/worker contention tests (T35)**: explicit IPC barrier worker races for claims and handoff edits, process death/reclaim with injected clock, dependency/initialization/export contention, stdio two-process claim/session-close/reclaim/restore across independent workspace metadata labels, and property tests; all deterministic in CI without sleeps.
+- **Durable sessions and interruption checkpoints (T23)**: migrations 13–14 add `sessions`, `session_checkpoints`, `session_refs`, `session_close_requests` and nullable `session_log.session_id` (legacy unscoped rows preserved). `session_start`/`session_checkpoint`/`session_get`/`session_list` persist explicit clock timestamps, safe relative workspace/branch/head/worktree labels (no absolute paths), client versions/capabilities/files metadata, multiple sessions per task and active → interrupted-after-restart → active/closed transitions without Git or filesystem access.
+- **Bounded session resume (T24)**: `session_resume` selects the caller session or active task before new work, shows other active work, and returns project identity, handoff previews, next/blockers, recent changes, relevant refs with detail handles, remaining readiness checks/review obligations and drift in one ≤6000 UTF-8 byte call. `harness://resume`, `harness://sessions`, `harness://sessions/{id}`, overview session projections and the session-start prompt avoid duplicate startup reads.
+- **Atomic idempotent session close (T25)**: `session_close` commits outcome, handoff changes, validated evidence refs, one session-log line and an optional gated task transition in one transaction keyed by `sessionId` + `idempotencyKey`; identical retries return the stored result without duplicate logs, conflicting replays fail, failures roll back everything, and interrupted/blocked sessions close without completion. Close idempotency and refs export, import and validate with the store.
+- **Client-supplied drift and restart recovery (T26)**: drift checks on `session_resume` and `project_doctor` use only client-supplied workspace/branch/head/worktree/file/version/capability/task/review metadata and flag outdated restart advice, supplied missing files, changed versions/capabilities and stale refs while unknown stays unknown, with no filesystem scan or automatic edits; `project_doctor` gains the `session-drift` check. End-to-end stdio coverage exercises checkpoint, restart, interrupted resume, failed close retry, restart and one outcome. Surface: 53 tools (contract snapshot updated).
+- **Search coverage and history (T19/T20)**: `search` evaluates the full decision set before limits
+  (oldest match among 1001 decisions is reachable), sends Unicode/non-Latin terms such as 搜索 to FTS
+  with deterministic mixed-script/punctuation tokenization and non-Latin substring fallback, and builds
+  plan snippets after whitespace normalization. Stemming is documented as lexical morphology rather than
+  semantic recall. Fact visibility now hides a predecessor only when a currently date-valid successor
+  supersedes it (chains and duplicate successors deterministic), stale facts remain visible with
+  `stale`/`needsVerification: true`, and ordinary decision retrieval (list, search, resources, overview)
+  hides superseded decisions while `decision_list includeSuperseded`, `harness://decisions/history` and
+  exact `decision_get`/`fact_get` refs preserve originals. Fact health, resources and overview use the
+  same visibility.
+- **Read-only project diagnostics (T21)**: new `project_doctor` tool and `harness://doctor` resource with
+  a fixed catalog of broken references, graph and dependency cycles, duplicate identities/anomalies,
+  missing review and readiness evidence, stale handoffs, FTS rowid/content mismatch, supplied dump compatibility
+  and effective policy. Checks return counts, bounded examples with actionable codes and recovery
+  guidance, never raw sensitive bodies, and never write. Optional `dump` validates format, schema
+  version, references and project identity without importing; `openDatabase(path, { readOnly: true })` /
+  `openDatabaseReadOnly` read live WAL state through a read-only connection (immutable URI only when no uncheckpointed WAL exists), never mutate the store, use in-memory temp tables for same-rowid FTS content parity, and report missing/inaccessible paths clearly. Contract snapshot updated
+  (47 tools; 54903 compact / 75482 pretty schema bytes; delta vs T18 baseline +2 tools, +3574 / +4076).
+- **Bounded task context (T22)**: new `context_for_task` tool (taskId + optional UTF-8 byte budget,
+  default 12000, smaller caller budgets supported) assembles deduplicated current evidence from existing
+  graph/search/task/review data — direct links, dependencies, task-linked facts/decisions, readiness-served
+  refs, past findings and component/path/keyword matches — with source refs, deterministic selection
+  reasons, natural-ref tie-breaks, detail handles and previews; huge bodies stay compact and trailing
+  low-priority refs drop with `truncated`/`omitted`. No embeddings. Contract snapshot and docs updated.
+- **Bounded projections, deterministic pagination and response budgets**: `task_list`,
+  `task_next`, `review_list`, `fact_search` and the list resources now return bounded
+  projections with `total`, opaque `nextCursor` and `truncated` markers instead of spec/body
+  payloads; full evidence stays behind `task_get`, `review_get`, `fact_get` and detail
+  resources. Serialized tool text is capped at 6000 UTF-8 bytes for `overview` and task pages,
+  2000 for `task_next` and 8000 for `search`. `task_list`, `review_list`, `fact_search`,
+  `decision_list` and `session_log_list` schemas gain `cursor` (and `task_list` `limit`);
+  the contract snapshot is updated and the profile discovery metric records both the
+  pre-change baseline (45 tools, 51329 compact / 71406 pretty schema bytes) and current
+  post-T15-T18 measurement (45 tools, 52030 compact / 72193 pretty; delta +701 / +787) in
+  README and `test/performance.test.ts`; per-profile values are recorded under T30 below.
+- **Deterministic plan/handoff ordering and migration 10**: plan positions order by
+  `(position, id)` and rebalance inside a transaction when a fractional gap is exhausted, so
+  100 same-anchor insertions keep the latest insert after the anchor with distinct positions;
+  updates retain position; migration 10 repairs pre-existing plan/handoff ties deterministically
+  and adds ordering indexes; export/import preserves order and positions.
+- **Overview hot-path and knowledge-health efficiency**: `overview` uses aggregate/projection
+  queries, count-only fact health, a one-query review summary, bounded SQL ready/waiting and
+  unmet-dependency summaries, and aggregate readiness health over stored `tasks.spec_hash`
+  columns (migration 12) with limited sample ids — no spec/acceptance bodies on the hot path.
+  Duplicate-title detection scans the newest 100 titles once with Unicode-safe normalization
+  and token similarity (CJK unigrams/bigrams + Latin stems) without per-row FTS searches;
+  `alpha beta` vs `alpha gamma` is not a duplicate while CJK exact/similar titles are.
+  Migration 11 adds the partial `idx_facts_supersedes` index, the redundant orphan predicate
+  is removed, and `test/performance.test.ts` records 100/1000/5000-fact timing distributions
+  along with deterministic query-count/row-read bounds.
 - **Optional Oracle review pass**: the `oracle-review` prompt and `pnpm oracle:fetch`. The
-  fetch script downloads the latest TanStack Oracles explorer skill on every run into the OS
-  temp directory, prints its path and sha256, and fails on a non-200 or non-Oracles body. The
-  pass derives one law from the task acceptance criteria and feeds the existing review gate via
-  `review_record_findings`, `review_check`, and `review_coverage` — no new tools or schema, and
-  `review_close` requirements are unchanged.
+  fetch script uses the pinned TanStack Oracles explorer skill version/tag
+  (`@tanstack/oracles@0.0.8`) with a known sha256, caches `SKILL.md` plus provenance metadata
+  in the OS temp directory, reuses a valid cache offline, and only re-downloads with explicit
+  `--refresh`; validated temp files replace the last good copy atomically and bad/incomplete
+  downloads or digest mismatches leave the cached copy untouched (unavailable guidance reports
+  clearly). The pass derives one law from the task acceptance criteria and feeds the existing
+  review gate via `review_record_findings`, `review_check`, and `review_coverage` — no new
+  tools or schema, no normal review-gate change, and `review_close` requirements are unchanged.
+- **Focused MCP tool profiles (T30)**: `HARNESS_PROFILE` selects `all` (default full
+  backward-compatible surface), `memory` (knowledge/handoff/plan/decisions/reads/overview/
+  search/resume), `development` (memory + task lifecycle/deps/readiness/review/session),
+  `strict` (development + `project_doctor`, both gates at least `enforce`) or `admin` (full
+  incl. import/export/merge/doctor/entity cleanup). Unknown profiles fail closed at startup,
+  policy floors never lower stricter configured gates, and direct calls outside the advertised
+  tools/prompts/resources are refused. Contract snapshots cover the full and per-profile
+  surfaces, stdio discovery/client filtering is tested, and per-profile schema bytes are
+  recorded against the T18 baseline (45 tools, 51329 compact / 71406 pretty): all 58
+  (79010 / 119950), memory 31 (30608 / 42378), development 53 (67723 / 101403), strict 54
+  (69734 / 104237), admin 58 (79010 / 119950). Prompt exposure is profile-aware: the
+  session-start, plan-from-requirements and drift-report prompts render profile-specific
+  instructions using only advertised tools, and profile tests verify every rendered
+  prompt/resource stays within its profile's tool set and reads successfully (CR30).
+- **Compact work-planning skill and validated installer (T31)**: the skill is now a short core
+  with on-demand `references/` for planning, readiness (D14), review (D15), knowledge, recovery
+  and optional UI (tied only to deferred T42). Obsolete universal one-task-per-session,
+  duplicated startup-read and blanket file-fallback instructions are removed while D4's
+  conditional fallback when MCP is unavailable is preserved; prompts, README and the rules
+  boundary enumerate product defaults versus personal/workspace `rules/*.md` ownership. The
+  installer strictly validates skill YAML frontmatter (rejecting malformed YAML, empty/null/
+  block descriptions and bad types), discovers every skill directory including missing
+  `SKILL.md` and fails closed before any write, stages and byte-verifies in an isolated
+  destination, replaces prior installs atomically with rollback, and removes stale files
+  (CR31). The Oracle cache commits `SKILL.md` + `provenance.json` as a verified pair with
+  backup/rollback on any failure, so a second-rename failure restores the last good offline
+  pair instead of leaving mixed files (CR32).
 
 - **Readiness drill (entry gate)**: `readiness_set` records a pre-work brief-back — restated
   `goal`, `acceptance` quoted verbatim from the task spec, `serves` (R/D/F/T refs that must
@@ -36,6 +129,23 @@ and the project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.
   `task_get` and `harness://tasks/{id}` carry the drill and its blockers.
 - Migration 5: `readiness_checks` (cascading on task delete); `harness_export` /
   `harness_import` carry it, so the dump schema version is 5.
+
+### Changed
+
+- Dump schema version is 12 (migrations 10, 11 and 12); contract tests, migration fixtures
+  and stdio/overview version assertions are updated. `fact_search` results carry truncated
+  body previews plus pagination metadata; legacy `limit`/`offset` still works alongside
+  `cursor`. `decision_list` and `session_log_list` accept cursors matching their resource
+  payloads; `harness://session-log` keeps newest rows in chronological default order and
+  exposes older rows through the cursor, with stable-snapshot pagination documented.
+- Response budgets trim oversized strings iteratively by UTF-8 bytes, preserve valid JSON and
+  enum/identity fields, avoid splitting surrogate pairs, keep the sole matching fact in
+  `search`, and bound `task_next` unmet dependency summaries with accurate `unmetTotal` and
+  `truncated` markers (including top-level `truncated` when only the nested blockedOn queue is
+  cut). `project.name` is capped at 200 characters on import, and overview safely shortens an
+  oversized stored name without touching `gates.review`/`gates.readiness` enums. Duplicate
+  title health ignores titles differing only by a numeric token; `harness://session-log`
+  documents continuing via `session_log_list` cursors.
 
 ### Fixed
 

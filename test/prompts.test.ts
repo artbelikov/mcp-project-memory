@@ -64,6 +64,8 @@ describe('prompts', () => {
       headSha: 'abc123',
       oracle: 'AC: GET /x returns 200',
       reviewer: 'finder-1',
+      changedPaths: ['docs/x.md'],
+      linesChanged: 1,
     })) as { ref: string }
     const recorded = (await harness.ok('review_record_findings', {
       ref: review.ref,
@@ -106,7 +108,58 @@ describe('prompts', () => {
     expect(completion).toContain('headSha')
   })
 
-  it('renders the optional oracle review pass with the fresh-download instruction', async () => {
+  it('renders recap, triage and refute prompts for a tombstone-only historical review', async () => {
+    const at = '2026-12-01T00:00:00.000Z'
+    harness.db
+      .prepare('INSERT OR IGNORE INTO task_tombstones (id, source, created_at) VALUES (?, ?, ?)')
+      .run('T9', 'v5-review', at)
+    harness.db
+      .prepare(
+        `INSERT INTO reviews (ref, task_id, cycle, phase, risk, head_sha, changed_paths, oracle, reviewer, fresh_context, verdict, legacy, created_at, updated_at, closed_at)
+         VALUES ('CR1', 'T9', 1, 'verified', 'low', 'head-1', '["src/x.ts"]', 'AC: legacy', 'legacy-reviewer', 1, 'verified', 1, ?, ?, ?)`,
+      )
+      .run(at, at, at)
+    const inserted = harness.db
+      .prepare(
+        `INSERT INTO review_findings (review_ref, round, seq, fingerprint, lens, severity, status, title, file, line, claim, failure_mode, evidence, introduced_by_diff, confidence, created_at, updated_at)
+         VALUES ('CR1', 1, 1, 'fp-historical', 'correctness', 'major', 'confirmed', 'historical finding title', 'src/x.ts', 7, 'historical claim', 'failure mode', 'evidence line', 1, 0.5, ?, ?)`,
+      )
+      .run(at, at)
+    const findingId = Number(inserted.lastInsertRowid)
+
+    const recap = promptText(
+      await harness.client.getPrompt({ name: 'review-recap', arguments: { reviewRef: 'CR1' } }),
+    )
+    expect(recap).toContain('# Review CR1')
+    expect(recap).toContain('historical task')
+    expect(recap).toContain('tombstone-only history')
+    expect(recap).toContain('historical finding title')
+    expect(recap).toContain('read-only')
+    expect(recap).not.toContain('does not exist')
+
+    const triage = promptText(
+      await harness.client.getPrompt({ name: 'review-triage', arguments: { reviewRef: 'CR1' } }),
+    )
+    expect(triage).toContain('Triage CR1')
+    expect(triage).toContain('historical finding title')
+    expect(triage).toContain('Historical task:')
+    expect(triage).toContain('read-only')
+    expect(triage).not.toContain('does not exist')
+
+    const refute = promptText(
+      await harness.client.getPrompt({
+        name: 'review-refute',
+        arguments: { reviewRef: 'CR1', findingId: String(findingId) },
+      }),
+    )
+    expect(refute).toContain('historical claim')
+    expect(refute).toContain('review_refute')
+    expect(refute).toContain('Historical task:')
+    expect(refute).toContain('read-only')
+    expect(refute).not.toContain('does not exist')
+  })
+
+  it('renders the optional oracle review pass with pinned cached guidance and explicit refresh', async () => {
     await harness.ok('task_create', {
       id: 'T0',
       title: 'oracle me',
@@ -116,7 +169,13 @@ describe('prompts', () => {
       await harness.client.getPrompt({ name: 'oracle-review', arguments: { taskId: 'T0' } }),
     )
     expect(text).toContain('raw.githubusercontent.com/TanStack/oracles')
-    expect(text).toContain('Fetch fresh, every run')
+    expect(text).toContain('@tanstack/oracles@0.0.8')
+    expect(text).toContain('ed7558b630bb97de9950c9e457eaffc1a4da7524900f0f41f54be12db6ac59a2')
+    expect(text).toContain('pnpm oracle:fetch')
+    expect(text).toContain('--refresh')
+    expect(text).toContain('reuses a valid cached copy offline')
+    expect(text).toContain('unavailable')
+    expect(text).not.toContain('Fetch fresh, every run')
     expect(text).toContain('review_record_findings')
     expect(text).toContain('AC: the top ten tasks stay sorted by priority then id')
   })
@@ -131,12 +190,42 @@ describe('prompts', () => {
     expect(text).toContain('plan_put')
     expect(text).toContain('task_create')
     expect(text).toContain('decision_append')
+    expect(text).toContain('criteria_set')
+    expect(text).toContain('session_resume')
+    expect(text).not.toContain('overview + handoff_get + task_next + fact_search')
   })
 
   it('requires the deliverable argument', async () => {
     await expect(
       harness.client.getPrompt({ name: 'plan-from-requirements', arguments: {} }),
     ).rejects.toThrow()
+  })
+})
+
+describe('profile prompt filtering', () => {
+  it('hides review/readiness prompts from memory and exposes them in development', async () => {
+    const memory = await createTestHarness({ profile: 'memory' })
+    try {
+      const prompts = await memory.client.listPrompts()
+      expect(prompts.prompts.map((prompt) => prompt.name).sort()).toEqual(
+        ['drift-report', 'plan-from-requirements', 'plan-review', 'session-start'].sort(),
+      )
+      await expect(
+        memory.client.getPrompt({ name: 'code-review', arguments: { taskId: 'T0' } }),
+      ).rejects.toThrow()
+    } finally {
+      await memory.dispose()
+    }
+    const development = await createTestHarness({ profile: 'development' })
+    try {
+      const prompts = await development.client.listPrompts()
+      const names = prompts.prompts.map((prompt) => prompt.name)
+      expect(names).toContain('readiness-brief')
+      expect(names).toContain('code-review')
+      expect(names).toContain('task-completion')
+    } finally {
+      await development.dispose()
+    }
   })
 })
 

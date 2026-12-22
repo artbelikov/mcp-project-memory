@@ -1,16 +1,24 @@
-import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
+﻿import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import { z } from 'zod'
+import type { ProfileName } from '../profiles.js'
 import {
   type ReviewDetail,
   type ReviewFindingDetail,
+  type ReviewTaskSummary,
   requiredLenses,
+  riskPolicy,
 } from '../repositories/reviews.js'
 import type { HarnessStore } from '../store.js'
 
-const ORACLE_SKILL_URL =
-  'https://raw.githubusercontent.com/TanStack/oracles/main/packages/oracles/skills/oracles-explore/SKILL.md'
+const ORACLE_SKILL_VERSION = '@tanstack/oracles@0.0.8'
+const ORACLE_SKILL_SHA256 = 'ed7558b630bb97de9950c9e457eaffc1a4da7524900f0f41f54be12db6ac59a2'
+const ORACLE_SKILL_URL = `https://raw.githubusercontent.com/TanStack/oracles/${ORACLE_SKILL_VERSION}/packages/oracles/skills/oracles-explore/SKILL.md`
 
-export function registerHarnessPrompts(server: McpServer, store: HarnessStore): void {
+export function registerHarnessPrompts(
+  server: McpServer,
+  store: HarnessStore,
+  profile: ProfileName = 'all',
+): void {
   server.registerPrompt(
     'session-start',
     {
@@ -25,7 +33,7 @@ export function registerHarnessPrompts(server: McpServer, store: HarnessStore): 
           role: 'user',
           content: {
             type: 'text',
-            text: sessionStartText(store, args.focus),
+            text: sessionStartText(store, args.focus, profile),
           },
         },
       ],
@@ -44,7 +52,7 @@ export function registerHarnessPrompts(server: McpServer, store: HarnessStore): 
       messages: [
         {
           role: 'user',
-          content: { type: 'text', text: planFromRequirementsText(args.deliverable) },
+          content: { type: 'text', text: planFromRequirementsText(args.deliverable, profile) },
         },
       ],
     }),
@@ -75,7 +83,10 @@ export function registerHarnessPrompts(server: McpServer, store: HarnessStore): 
     },
     (args: { focus?: string }) => ({
       messages: [
-        { role: 'user', content: { type: 'text', text: driftReportText(store, args.focus) } },
+        {
+          role: 'user',
+          content: { type: 'text', text: driftReportText(store, args.focus, profile) },
+        },
       ],
     }),
   )
@@ -121,7 +132,7 @@ export function registerHarnessPrompts(server: McpServer, store: HarnessStore): 
     {
       title: 'Oracle review pass (optional)',
       description:
-        'Optional second review pass using TanStack Oracles: fetch the latest oracles-explore skill before every run, derive one law from the task acceptance criteria, and feed disagreements into the existing review gate as findings and checks.',
+        'Optional second review pass using pinned, digest-verified TanStack Oracles guidance (cached offline, explicit refresh), deriving one law from the task acceptance criteria and feeding disagreements into the existing review gate as findings and checks.',
       argsSchema: { taskId: z.string() },
     },
     (args: { taskId: string }) => ({
@@ -139,7 +150,7 @@ export function registerHarnessPrompts(server: McpServer, store: HarnessStore): 
     {
       title: 'Refute one review finding',
       description:
-        'The skeptic brief for one candidate: claim, evidence and scope only — not the finder’s reasoning. Try to kill it, then record a verdict with review_refute.',
+        'The skeptic brief for one candidate: claim, evidence and scope only â€” not the finderâ€™s reasoning. Try to kill it, then record a verdict with review_refute.',
       argsSchema: { reviewRef: z.string(), findingId: z.string() },
     },
     (args: { reviewRef: string; findingId: string }) => ({
@@ -196,7 +207,7 @@ export function registerHarnessPrompts(server: McpServer, store: HarnessStore): 
     {
       title: 'Task completion ritual',
       description:
-        'The mandatory end-of-task sequence: run checks, start the review, hunt, refute, fix survivors, re-review the delta, close the gate, then mark the task done with the head SHA.',
+        'The mandatory end-of-task sequence: run checks, start the review, hunt, refute, fix survivors, re-review the delta, close the gate, then mark the task done with the head SHA (and claimToken while a task claim lease is active).',
       argsSchema: { taskId: z.string() },
     },
     (args: { taskId: string }) => ({
@@ -210,26 +221,58 @@ export function registerHarnessPrompts(server: McpServer, store: HarnessStore): 
   )
 }
 
-function sessionStartText(store: HarnessStore, focus: string | undefined): string {
+function sessionStartText(
+  store: HarnessStore,
+  focus: string | undefined,
+  profile: ProfileName,
+): string {
   const focusLine = focus
     ? `\n- Focus area for this session: ${focus}. Run fact_search and fact_neighbourhood on it before you change anything.`
     : ''
   const counts = store.facts.summary().total
-  return `Run the session-start ritual against the project-memory MCP server before writing any code.
+  if (profile === 'memory') {
+    return `Run the session-start ritual against the project-memory MCP server (memory profile) before writing any code.
 
-1. Call overview — read task counts, task_next, handoff and knowledge health.
-2. Call handoff_get — the previous session's last-completed, next-up, blockers and follow-ups are authoritative.
-3. Call task_next — start the task it names, or stop and report what you are blocked on. Do not pick your own work.
+1. Call session_resume ONCE — it is the bounded startup read and replaces separate overview, handoff_get and task_next calls. It selects your session when you pass sessionId, otherwise the active task before suggesting new work, and returns project identity, handoff, next/blockers, recent changes, relevant refs, remaining checks/review obligations, other active work and optional metadata drift. Do not duplicate these startup calls.
+2. If you have client metadata (safe workspace/branch/head/worktree labels, files, versions, capabilities, task/review refs), pass it to session_resume as metadata; drift is read-only and never scans the filesystem or edits facts. Unknown metadata stays unknown.
+3. Read the current state with the advertised read tools: task_list/task_get, context_for_task, decision_list/decision_get, plan_list/plan_get, requirement_list, criteria_get, session_get/session_list and session_log_list. If you must pick work, follow the resume task handoff or task_next and stop and report blockers. Do not pick your own work.
 4. Call fact_search (and fact_neighbourhood on the component you will touch) — the answer to your next question may already be recorded. The knowledge base holds ${counts} fact(s).
 5. Call fact_health if the dashboard shows orphans, duplicates or stale facts; clean them as you go.
-6. Before flipping the task to in-progress, run the readiness drill: readiness_get, then readiness_set with the goal restated in your own words, the acceptance criteria quoted verbatim from the task spec, the R/D/F/T refs it serves, the explicit out-of-scope list and the exact commands that will prove it. Run the readiness-brief prompt if you need the template. Under HARNESS_READINESS_GATE=enforce the status flip refuses without a valid drill.
-7. Flip task status to in-progress the moment you start, and keep plan_put honest as you learn.
-8. Before marking any task done, close its adversarial review gate: run the project checks, start review_start, complete the hunt/refute/fix/re-review rounds, then task_update with the reviewed headSha. The gate refuses done without a verified review.${focusLine}
+6. Record durable knowledge and planning state with the advertised mutators: plan_put for plan sections, decision_append for binding rules, fact_add (linked) / fact_link / fact_confirm for observations, handoff_set / handoff_append for handoff sections (global by default; optional project/task/worktree scopes use safe labels, precedence global < project < worktree < task, and expectedRevision detects concurrent edits) and session_log_add for progress lines.${focusLine}
 
-Rules: append-only state — record decisions with decision_append, observations with fact_add (linked), never rewrite history; one condensed line in session_log_add and fresh handoff_set sections when you end.`
+Task status changes, readiness drills and review-gate workflows are not part of this memory profile; if the work needs them, stop and ask the user to start a development or strict profile instead of attempting unadvertised calls.
+
+Rules: call only tools advertised by your server profile (check tools/list); append-only state — record decisions with decision_append, observations with fact_add (linked), never rewrite history; end with one condensed session_log_add line and fresh handoff_set sections (durable-session close tools belong to the development/strict profiles).`
+  }
+  return `Run the session-start ritual against the project-memory MCP server before writing any code.
+
+1. Call session_resume ONCE — it is the bounded startup read and replaces separate overview, handoff_get and task_next calls. It selects your session when you pass sessionId, otherwise the active task before suggesting new work, and returns project identity, handoff, next/blockers, recent changes, relevant refs, remaining checks/review obligations, other active work and optional metadata drift. Do not duplicate these startup calls.
+2. If you have client metadata (safe workspace/branch/head/worktree labels, files, versions, capabilities, task/review refs), pass it to session_resume as metadata; drift is read-only and never scans the filesystem or edits facts. Unknown metadata stays unknown.
+3. Start or continue a durable session with session_start/session_checkpoint; if you must pick work, follow the resume task handoff or task_next and stop and report blockers. Do not pick your own work.
+4. Before mutating a todo task, claim it atomically with task_claim(taskId, owner, ttlMs?) once its dependencies are done/cancelled. The returned token is required as claimToken on protected task/readiness/review/session/handoff task-scope mutations; renew with task_renew, release with task_release, and take over only an expired lease with task_reclaim. A stale or expired token cannot mutate or complete protected work; unclaimed legacy tasks remain usable and resume never creates a claim.
+5. Call fact_search (and fact_neighbourhood on the component you will touch) — the answer to your next question may already be recorded. The knowledge base holds ${counts} fact(s).
+6. Call fact_health if the dashboard shows orphans, duplicates or stale facts; clean them as you go.
+7. Before flipping the task to in-progress, run the readiness drill: readiness_get, then readiness_set with the goal restated in your own words, the selected structured criterion IDs (or the legacy verbatim acceptance quote when the task has no structured criteria), the registered R/D/F/T/AC refs it serves, the explicit out-of-scope list and the exact commands that will prove it. Run the readiness-brief prompt if you need the template. Under HARNESS_READINESS_GATE=enforce the status flip refuses without a valid drill.
+8. Flip task status to in-progress the moment you start, passing claimToken when claimed, and keep plan_put honest as you learn.
+9. Before marking any task done, close its adversarial review gate: run the project checks, start review_start, complete the hunt/refute/fix/re-review rounds, then task_update with the reviewed headSha (and claimToken when claimed). The gate refuses done without a verified review.${focusLine}
+
+Rules: call only tools advertised by your server profile (check tools/list); append-only state — record decisions with decision_append, observations with fact_add (linked), never rewrite history; handoff_set/handoff_append support optional project/task/worktree scopes (safe labels, precedence global < project < worktree < task) and expectedRevision for concurrent updates (one success, one actionable conflict; append never loses text); end with one atomic session_close (outcome, handoff changes, refs, optional gated task transition) or one condensed session_log_add line and fresh handoff_set sections.`
 }
 
-function planFromRequirementsText(deliverable: string): string {
+function planFromRequirementsText(deliverable: string, profile: ProfileName): string {
+  if (profile === 'memory') {
+    return `Turn this deliverable into a verified, session-ready plan using the work-planning skill and the project-memory MCP server (memory profile):
+
+Deliverable: ${deliverable}
+
+1. Harvest: collect every requirement from the conversation and any provided files; write them into a plan section (plan_put). Mark each as stated, derived or open — no silent assumptions. Use requirement_list to see registered R refs when the registry is populated.
+2. Probe: ground-truth the live system where safe (read-only endpoints, health checks, response shapes). Record each probed behavior as a fact (fact_add, kind api-fact) linked to its entity; when a probe contradicts docs, the probe wins and the conflict goes into the plan.
+3. Design: write the plan sections (scope, architecture, risks, verified-facts) with plan_put; route binding choices to decision_append with rationale and rejected alternatives.
+4. Break down: capture the task breakdown (task ids, dependencies, acceptance criteria and structured AC ids when applicable) in a plan section with plan_put. Task creation, criteria registration, readiness and review tools are not advertised in the memory profile, so ask the user to switch to a development or strict profile to materialize and schedule the tasks.
+5. Track: set the handoff block (handoff_set), then run session_log_add. Every later session starts with one session_resume call (no duplicate overview/handoff_get/task_next reads) and fact_search.
+
+Never keep plan, task or decision state in chat — the store is the lookup.`
+  }
   return `Turn this deliverable into a verified, session-ready plan using the work-planning skill and the project-memory MCP server:
 
 Deliverable: ${deliverable}
@@ -237,23 +280,23 @@ Deliverable: ${deliverable}
 1. Harvest: collect every requirement from the conversation and any provided files; write them into a plan section (plan_put). Mark each as stated, derived or open — no silent assumptions.
 2. Probe: ground-truth the live system where safe (read-only endpoints, health checks, response shapes). Record each probed behavior as a fact (fact_add, kind api-fact) linked to its entity; when a probe contradicts docs, the probe wins and the conflict goes into the plan.
 3. Design: write the plan sections (scope, architecture, risks, verified-facts) with plan_put; route binding choices to decision_append with rationale and rejected alternatives.
-4. Break down: create tasks with task_create — each with goal/scope/acceptance criteria in the spec, dependencies wired through task_set_deps so task_next resolves.
-5. Track: set the handoff block (handoff_set), then run session_log_add. Every later session starts with overview + handoff_get + task_next + fact_search.
+4. Break down: create tasks with task_create — each with goal/scope/acceptance criteria in the spec (optionally structured criteria via criteria_set / D14, with legacy quote fallback when absent), dependencies wired through task_set_deps so task_next resolves.
+5. Track: set the handoff block (handoff_set), then run session_log_add. Every later session starts with one session_resume call (no duplicate overview/handoff_get/task_next reads) and fact_search.
 
 Never keep plan, task or decision state in chat — the store is the lookup.`
 }
 
 function planReviewText(store: HarnessStore, section: string | undefined): string {
   const { scope, document } = renderPlan(store, section)
-  return `You are the fresh-eyes reviewer for a design. You have NO prior conversation — you never saw the requirements discussion, the reasoning, or the drafts. Everything you may rely on is the document below and the code it references in this repository. Verify against the code; do not trust the document.
+  return `You are the fresh-eyes reviewer for a design. You have NO prior conversation â€” you never saw the requirements discussion, the reasoning, or the drafts. Everything you may rely on is the document below and the code it references in this repository. Verify against the code; do not trust the document.
 
 Challenge ${scope} on:
 
-1. Unstated assumptions — anything taken as true without evidence (versions, APIs, data shapes, user behavior).
-2. Requirements coverage — requirements the document does not address or resolves differently than stated.
-3. Acceptance criteria — non-testable wording, presence-not-behavior checks, or missing criteria for clickable behavior.
-4. Fit with the code — files, components or interfaces the plan names that do not exist or work differently than described; read them yourself.
-5. Implementation risks — ordering, migrations, concurrency, rollback, scope creep against the deadline.
+1. Unstated assumptions â€” anything taken as true without evidence (versions, APIs, data shapes, user behavior).
+2. Requirements coverage â€” requirements the document does not address or resolves differently than stated.
+3. Acceptance criteria â€” non-testable wording, presence-not-behavior checks, or missing criteria for clickable behavior.
+4. Fit with the code â€” files, components or interfaces the plan names that do not exist or work differently than described; read them yourself.
+5. Implementation risks â€” ordering, migrations, concurrency, rollback, scope creep against the deadline.
 
 Output a numbered findings list. Each finding: severity (blocker | major | minor), the exact section, and concrete evidence (file:line or a quote from the document). If a suspected problem is contradicted by the code, cite the code instead of reporting it. End with an explicit verdict: approve, approve-with-changes, or reject.
 
@@ -286,7 +329,11 @@ function renderPlan(
   }
 }
 
-function driftReportText(store: HarnessStore, focus: string | undefined): string {
+function driftReportText(
+  store: HarnessStore,
+  focus: string | undefined,
+  profile: ProfileName,
+): string {
   const health = store.facts.health()
   const staleLines =
     health.staleFacts.length === 0
@@ -297,7 +344,7 @@ function driftReportText(store: HarnessStore, focus: string | undefined): string
   const focusLine = focus
     ? `\nScope the probes to "${focus}": start from fact_neighbourhood on entity:${focus} and drift-check only the facts reachable from it; report the rest as out of scope.`
     : ''
-  return `Run a drift report: compare what the store claims with what the code does right now. Knowledge that used to be true but no longer is the failure mode this catches.
+  const shared = `Run a drift report: compare what the store claims with what the code does right now. Knowledge that used to be true but no longer is the failure mode this catches.
 
 Knowledge health counts: ${JSON.stringify(health.counts)}
 
@@ -309,9 +356,27 @@ For each fact in scope:
 3. Changed → fact_add the corrected fact with supersedes pointing at the old ref, carrying the same links; say what changed in the body.
 4. Gone or unverifiable → supersede it with a note saying why, rather than leaving it standing.
 
-Also compare the verified-facts plan section with current behavior: drifted entries are fixed with plan_put, and every changed behavior becomes a fact.
+Also compare the verified-facts plan section with current behavior: drifted entries are fixed with plan_put, and every changed behavior becomes a fact.`
+  const sessionDrift = `For session/restart drift, supply client metadata to session_resume (safe workspace/branch/head/worktree labels, supplied files, versions, capabilities, task/review refs). The check is deterministic and read-only: it flags outdated restart advice in the handoff, supplied missing files, changed versions and stale task/review refs, keeps unknown metadata unknown, performs no filesystem scan and makes no automatic fact or handoff edits. Resolve flagged drift explicitly with decision_append/fact_add/handoff_set after verifying it.`
+  if (profile === 'memory') {
+    return `${shared}
 
-Finish with one session_log_add line (confirmed / superseded counts) and fact_health if new problems surfaced.`
+${sessionDrift}
+
+Finish with one condensed session_log_add line (confirmed / superseded counts) and fresh handoff_set sections, plus fact_health if new problems surfaced.`
+  }
+  if (profile === 'development') {
+    return `${shared}
+
+${sessionDrift} Read-only diagnostics are not advertised in development; strict adds that surface.
+
+Finish with one session_close (or one session_log_add line for legacy clients: confirmed / superseded counts), fresh handoff_set sections and fact_health if new problems surfaced.`
+  }
+  return `${shared}
+
+For session/restart drift, supply client metadata to session_resume or project_doctor (safe workspace/branch/head/worktree labels, supplied files, versions, capabilities, task/review refs). The check is deterministic and read-only: it flags outdated restart advice in the handoff, supplied missing files, changed versions and stale task/review refs, keeps unknown metadata unknown, performs no filesystem scan and makes no automatic fact or handoff edits. Resolve flagged drift explicitly with decision_append/fact_add/handoff_set after verifying it.
+
+Finish with one session_close (or one session_log_add line for legacy clients: confirmed / superseded counts) and fact_health if new problems surfaced.`
 }
 
 function readinessBriefText(store: HarnessStore, taskId: string): string {
@@ -322,13 +387,24 @@ function readinessBriefText(store: HarnessStore, taskId: string): string {
     return `Task "${taskId}" does not exist. Call task_list and use a real task id.`
   }
   const assessment = store.readiness.assess(taskId)
+  const criteria = store.criteria.listForTask(taskId)
+  const structured = criteria.length > 0
+  const registered = store.requirements.list()
   const spec = task.spec.trim().length === 0 ? '(empty)' : task.spec.trim()
   const requirements = planSectionText(store, 'requirements')
+  const requirementLines =
+    registered.length === 0
+      ? '- none registered yet (register with requirement_set before citing R-refs)'
+      : registered.map((requirement) => `- ${requirement.ref} â€” ${requirement.text}`).join('\n')
+  const criteriaLines =
+    criteria.length === 0
+      ? '- none defined (legacy task: quote the spec with acceptance)'
+      : criteria.map((criterion) => `- ${criterion.ref} â€” ${criterion.text}`).join('\n')
   const decisions = store.decisions.list({ limit: 10 })
   const decisionLines =
     decisions.length === 0
       ? '- none recorded yet'
-      : decisions.map((decision) => `- ${decision.ref} — ${decision.title}`).join('\n')
+      : decisions.map((decision) => `- ${decision.ref} â€” ${decision.title}`).join('\n')
   const current =
     assessment.record === null
       ? 'No drill recorded. This task is not ready to start.'
@@ -337,12 +413,24 @@ function readinessBriefText(store: HarnessStore, taskId: string): string {
             ? 'It matches the current spec.'
             : assessment.blockers.map((blocker) => blocker.message).join(' ')
         }`
-  return `Record the pre-work readiness drill for task ${task.id} — ${task.title} (${task.status}) before writing any code. This is a brief-back, not a status update: every answer carries evidence or a ref, never confidence.
+  const secondQuestion = structured
+    ? '2. Is that ok? -> criteria: pass the selected criterion IDs from this taskâ€™s structured criteria (for example criteria: ["AC1"]); acceptance is optional context. Editing criteria stales the drill.'
+    : '2. Is that ok? -> acceptance: quote the task spec verbatim (whitespace-insensitive, at least 8 characters). If the spec has no testable acceptance criteria, stop and fix the task spec first â€” the drill refuses to pass on an empty or paraphrased quote.'
+  const setCall = structured
+    ? `Call readiness_set({ taskId: "${task.id}", goal, criteria, acceptance?, serves, outOfScope, commands }).`
+    : `Call readiness_set({ taskId: "${task.id}", goal, acceptance, serves, outOfScope, commands }).`
+  return `Record the pre-work readiness drill for task ${task.id} â€” ${task.title} (${task.status}) before writing any code. This is a brief-back, not a status update: every answer carries evidence or a ref, never confidence.
 
 ${current}
 
-Task spec — the source of truth for acceptance:
+Task spec â€” the source of truth for acceptance:
 ${spec}
+
+Structured acceptance criteria (${structured ? 'task uses structured criteria IDs' : 'legacy markdown quote fallback'}):
+${criteriaLines}
+
+Registered requirements (cite their R-refs in serves; unregistered R-refs are rejected):
+${requirementLines}
 
 Plan requirements section:
 ${requirements}
@@ -353,13 +441,13 @@ ${decisionLines}
 Answer the four sanity questions, then persist them with readiness_set:
 
 1. What are we doing? -> goal: restate the task in one line, in your own words, in a form that could be proven wrong.
-2. Is that ok? -> acceptance: quote the task spec verbatim (whitespace-insensitive, at least 8 characters). If the spec has no testable acceptance criteria, stop and fix the task spec first — the drill refuses to pass on an empty or paraphrased quote.
-3. Is that what we have to do? -> serves: the R<n> plan requirement, D<n> decision, F<n> fact and T<n> task refs this task implements (they must exist); outOfScope: the explicit non-goals for this task, so scope cannot creep silently.
+${secondQuestion}
+3. Is that what we have to do? -> serves: the R<n> registered requirement, D<n> decision, F<n> fact, T<n> task and AC<n> criterion refs this task implements (every cited ref must resolve); outOfScope: the explicit non-goals for this task, so scope cannot creep silently.
 4. Is this the way we do it? -> commands: the exact commands that will prove the work (for example pnpm lint, pnpm typecheck, pnpm test). These become the commands you record with review_check at the exit gate.
 
-Call readiness_set({ taskId: "${task.id}", goal, acceptance, serves, outOfScope, commands }).
+${setCall}
 
-Rules: each call appends a revision; editing the task spec after the drill makes it stale (readiness-stale) and task_update(in-progress) refuses under HARNESS_READINESS_GATE=enforce. The exit-gate reviewer compares this brief-back with the actual diff — a drill that claims one thing while the diff does another is a review finding, not a formality.`
+Rules: each call appends a revision; editing the task spec or its criteria after the drill makes it stale (readiness-stale) and task_update(in-progress) refuses under HARNESS_READINESS_GATE=enforce. The exit-gate reviewer compares this brief-back with the actual diff â€” a drill that claims one thing while the diff does another is a review finding, not a formality.`
 }
 
 function planSectionText(store: HarnessStore, id: string): string {
@@ -380,7 +468,7 @@ function codeReviewText(store: HarnessStore, taskId: string, lens: string | unde
   }
   const review = store.reviews.findByTask(taskId)
   if (review === null) {
-    return `Task ${taskId} — ${task.title} has no review on record. Call review_start({ taskId: "${taskId}", headSha, oracle, reviewer, freshContext: true }) first, then run this brief.`
+    return `Task ${taskId} â€” ${task.title} has no review on record. Call review_start({ taskId: "${taskId}", headSha, oracle, reviewer, freshContext: true }) first, then run this brief.`
   }
   if (review.phase === 'verified' || review.phase === 'waived' || review.phase === 'escalated') {
     return `Review ${review.ref} for task ${taskId} is already ${review.phase}. Read it with review_get({ ref: "${review.ref}" }) or the review-recap prompt; do not re-hunt until a new round is started with review_start.`
@@ -396,13 +484,14 @@ function codeReviewText(store: HarnessStore, taskId: string, lens: string | unde
     : ''
   return `You are a fresh-context code reviewer. You did not write this code and you have no conversation history. The task spec, this review record and the repository are your only inputs. Do not propose fixes and do not trust the author.
 
-Task ${task.id} — ${task.title} (${task.status})
-Review ${review.ref}, round ${review.round}, risk ${review.risk}
-Changed paths: ${review.changedPaths.length === 0 ? '(none recorded — derive the diff yourself from base/head)' : review.changedPaths.join(', ')}
+Task ${task.id} â€” ${task.title} (${task.status})
+Review ${review.ref}, round ${review.round}${review.verificationOnly ? ' (verification-only pass)' : ''}, risk ${review.risk}
+Changed paths: ${review.changedPaths.length === 0 ? '(none recorded â€” derive the diff yourself from base/head)' : review.changedPaths.join(', ')}
 Base: ${review.baseRef ?? review.baseSha ?? '(unrecorded)'}  Head: ${review.headSha ?? '(unrecorded)'}
-Required coverage for this risk tier: ${requiredLenses(review.risk).join(', ')}
+Required coverage for this risk tier: ${requiredLenses(review.risk).join(', ') || '(none; trivial risk still records relevant checks and a concise self-review summary)'}
+Risk requirements: fresh context ${riskPolicy(review.risk).freshContextRequired ? 'required' : 'not mandatory'}, reviewer count ${riskPolicy(review.risk).reviewerCount}, block confirmations ${riskPolicy(review.risk).blockConfirmations}, checks required ${riskPolicy(review.risk).checksRequired ? 'yes' : 'no'}${review.verificationOnly ? '; this pass verifies the round-3 fixes only â€” no new findings or further fixes, escalate or split instead' : ''}
 
-Oracle — the invariants the code must satisfy, quoted before reading the code:
+Oracle â€” the invariants the code must satisfy, quoted before reading the code:
 ${review.oracle}
 
 Protocol:
@@ -417,8 +506,8 @@ Protocol:
    - blast-radius: callers a symbol grep misses, cache/queue/API compatibility, rollback.
    - over-engineering: code the diff could delete without losing behavior.
    - spec: a requirement the change misses or resolves differently than the oracle says.
-4. For every candidate, record file:line, a one-sentence claim, a concrete failure mode (state + input → wrong outcome) and quoted evidence. If you cannot state the triggering input, record a lead, not a finding.
-5. Do not assign final severity, do not edit code, do not filter for plausibility — a separate skeptic does that.
+4. For every candidate, record file:line, a one-sentence claim, a concrete failure mode (state + input â†’ wrong outcome) and quoted evidence. If you cannot state the triggering input, record a lead, not a finding.
+5. Do not assign final severity, do not edit code, do not filter for plausibility â€” a separate skeptic does that.
 
 Record candidates with review_record_findings({ ref: "${review.ref}", findings: [...] }).${lensFocus}
 
@@ -438,16 +527,16 @@ function oracleReviewText(store: HarnessStore, taskId: string): string {
       ? 'No review is open for this task yet. This pass can start as exploration, but call review_start before recording candidates so the gate has a home for them.'
       : `Review ${review.ref}, round ${review.round}, phase ${review.phase}, risk ${review.risk}. Reviewed head: ${review.headSha ?? '(unrecorded)'}.`
   const spec = task.spec.trim().length === 0 ? '(empty)' : task.spec.trim()
-  return `Run the optional TanStack Oracles review pass for task ${task.id} — ${task.title} (${task.status}). It is an extra behavioral pass, separate from the adversarial gate: it does not replace hunting, refutation, fixes, coverage or review_close.
+  return `Run the optional TanStack Oracles review pass for task ${task.id} â€” ${task.title} (${task.status}). It is an extra behavioral pass, separate from the adversarial gate: it does not replace hunting, refutation, fixes, coverage or review_close.
 
 ${reviewLine}
 
 Task spec:
 ${spec}
 
-1. Fetch fresh, every run. Download the latest skill before doing anything else:
+1. Use the pinned, digest-verified Oracles explorer skill (tag \`${ORACLE_SKILL_VERSION}\`, sha256 \`${ORACLE_SKILL_SHA256}\`):
    ${ORACLE_SKILL_URL}
-   In this repository run \`pnpm oracle:fetch\`; it writes the file to the OS temp directory and prints the path, byte count and sha256. In any other repository, HTTP GET the URL to a new temp file with caching disabled. Read the file in full. Never reuse a previous copy, and stop if the download fails — do not work from memory of an older version.
+   In this repository run \`pnpm oracle:fetch\`. It reuses a valid cached copy offline and prints the path, byte count, sha256 and provenance metadata; pass \`--refresh\` only when you deliberately want to re-download the pinned source. It writes atomically and keeps the last good copy if a download is bad or incomplete. In any other repository, use the pinned tag URL and verify sha256 before reading. Read the cached file in full. If no valid cached copy exists and the source is unavailable, stop and report that the Oracle guidance is unavailable â€” do not work from memory of an older version.
 2. Pick exactly one law. Derive it from the task acceptance criteria and the decisions/facts linked to this task. A law states expected behavior, its authority (the T/D/F refs that established it) and its limits. Keep it independent of how the production code is written.
 3. Build the oracle in the repository, not in the MCP store (for example under test/oracles/): histories, a small independent model that computes expected answers, a driver that exercises production, and a check that compares them. The model must not reuse production implementation code.
 4. Run it with a pinned seed and a bounded budget. When a history fails, shrink it to the smallest reproduction that preserves the disagreement, and keep the seed, command and output.
@@ -474,9 +563,12 @@ function refuteText(store: HarnessStore, reviewRef: string, rawFindingId: string
   if (finding === undefined) {
     return `Finding ${findingId} is not in ${reviewRef}. Use review_get({ ref: "${reviewRef}" }) to list ids.`
   }
-  return `You are the skeptic. You did not write this code and you are not here to agree with the finder. The claim and its cited facts are below; the finder’s reasoning is intentionally absent.
+  const historical = detail.task.historical
+    ? `Historical task: ${formatReviewTask(detail.task)}.\n\n`
+    : ''
+  return `${historical}You are the skeptic. You did not write this code and you are not here to agree with the finder. The claim and its cited facts are below; the finderâ€™s reasoning is intentionally absent.
 
-${finding.ref} — ${finding.title}
+${finding.ref} â€” ${finding.title}
 Lens: ${finding.lens}; severity hint: ${finding.severity}; status: ${finding.status}
 File: ${finding.file}:${finding.line}
 Claim: ${finding.claim}
@@ -484,11 +576,11 @@ Failure mode: ${finding.failureMode}
 Evidence: ${finding.evidence}
 ${finding.classKey === null ? '' : `Bug class: ${finding.classKey}\n`}
 Your job is to kill it. Try, in this order:
-1. Upstream guard — is the bad state made impossible before this line?
-2. Unreachable path — is there a caller, flag or type constraint that prevents the input?
-3. Existing test — does a test already pin the behavior, and does it pass?
-4. Misread line — is the quoted code actually the code that runs (shadowing, generated code, stale branch)?
-5. Author’s best rebuttal — state the strongest case that this is intentional or harmless, then check it.
+1. Upstream guard â€” is the bad state made impossible before this line?
+2. Unreachable path â€” is there a caller, flag or type constraint that prevents the input?
+3. Existing test â€” does a test already pin the behavior, and does it pass?
+4. Misread line â€” is the quoted code actually the code that runs (shadowing, generated code, stale branch)?
+5. Authorâ€™s best rebuttal â€” state the strongest case that this is intentional or harmless, then check it.
 If the claim depends on framework/ORM/SQL behavior, run code or a query; do not settle it by reading the library docs alone.
 Do not propose fixes. Do not accept the claim because it sounds plausible.
 
@@ -510,7 +602,10 @@ function triageText(store: HarnessStore, reviewRef: string): string {
   const fixed = detail.findings.filter((finding) => finding.status === 'fixed')
   const lines =
     open.length === 0 ? 'No surviving findings are open.' : open.map(formatFinding).join('\n\n')
-  return `Triage ${reviewRef} (${detail.review.phase}, round ${detail.review.round}, risk ${detail.review.risk}).
+  const historical = detail.task.historical
+    ? `\nHistorical task: ${formatReviewTask(detail.task)}. This review is read-only history; do not attempt to authorize completion.\n`
+    : ''
+  return `Triage ${reviewRef} (${detail.review.phase}, round ${detail.review.round}, risk ${detail.review.risk}).${historical}
 
 Surviving findings:
 ${lines}
@@ -521,10 +616,10 @@ Protocol:
 2. Fix the class, not the line. For blocker/major fixes, pass classScan describing how every other instance of the bug class was found or cleared.
 3. Run the project gates and record them with review_check (exact command + exit code). Red runs are allowed; a later green run of the same name supersedes them.
 4. Record the coverage you actually performed with review_coverage for each required lens: ${requiredLenses(detail.review.risk).join(', ')}.
-5. When the survivors are closed, call review_start for the next round (max 3). Re-review only the delta plus the fixed areas; fingerprints prevent repeating old findings.
-6. Close with review_close and the final headSha, then task_update({ id: "${detail.review.taskId}", status: "done", headSha }).
+5. When the survivors are closed, call review_start for the next round (max 3 discovery/fix rounds). If round 3 recorded fixes, at most one later verification-only round (fresh context, checks, required lenses) may verify them; any new material finding or further fix in that pass requires escalation or splitting the task, never another discovery pass.
+6. For structured tasks, record criterion verification with review_verify_criteria for each selected criterion (verified with evidence, or unverified with a recorded exception decision), then close with review_close and the final headSha, then task_update({ id: "${detail.review.taskId}", status: "done", headSha }).
 
-Never close a finding as fixed without a later re-review round. Never let a plausible blocker disappear without a decision.`
+Never close a finding as fixed without a later re-review round. Never let a plausible blocker disappear without a decision. Never verify criteria in the same round they were fixed.`
 }
 
 function recapText(store: HarnessStore, reviewRef: string): string {
@@ -535,13 +630,17 @@ function recapText(store: HarnessStore, reviewRef: string): string {
     return `Review "${reviewRef}" does not exist.`
   }
   const { review } = detail
+  const taskLine = formatReviewTask(detail.task)
+  const historical = detail.task.historical
+    ? `\nHistorical task: ${taskLine}; this review is read-only and cannot authorize completion.\n`
+    : ''
   const findings =
     detail.findings.length === 0
       ? '- none recorded'
       : detail.findings
           .map(
             (finding) =>
-              `- ${finding.ref} [${finding.severity}/${finding.status}] ${finding.title} — ${finding.file}:${finding.line}`,
+              `- ${finding.ref} [${finding.severity}/${finding.status}] ${finding.title} â€” ${finding.file}:${finding.line}`,
           )
           .join('\n')
   const checks =
@@ -550,29 +649,47 @@ function recapText(store: HarnessStore, reviewRef: string): string {
       : detail.checks
           .map(
             (check) =>
-              `- round ${check.round}: ${check.name} — exit ${check.exitCode} — \`${check.command}\``,
+              `- round ${check.round}: ${check.name} â€” exit ${check.exitCode} â€” \`${check.command}\``,
           )
           .join('\n')
   const coverage =
     detail.coverage.length === 0
       ? '- none recorded'
       : detail.coverage
-          .map((row) => `- round ${row.round}: ${row.lens} — ${row.result} — ${row.filesExamined}`)
+          .map(
+            (row) => `- round ${row.round}: ${row.lens} â€” ${row.result} â€” ${row.filesExamined}`,
+          )
           .join('\n')
   const blockers =
     detail.gate.blockers.length === 0
       ? '- none: the gate allows task completion at the reviewed head'
       : detail.gate.blockers.map((blocker) => `- ${blocker.code}: ${blocker.message}`).join('\n')
-  return `# Review ${review.ref} — ${review.verdict ?? review.phase}
+  const criteria =
+    detail.criteria.items.length === 0
+      ? '- not structured (legacy markdown quote fallback)'
+      : detail.criteria.items
+          .map(
+            (item) =>
+              `- ${item.criterionRef} [${item.status}]${item.decisionRef === null ? '' : ` decision:${item.decisionRef}`} â€” ${item.text}`,
+          )
+          .join('\n')
+  const requirements = `required lenses: ${detail.requirements.lenses.join(', ') || '(none)'}; fresh context: ${detail.requirements.freshContextRequired ? 'required' : 'optional'}; reviewers: ${detail.requirements.reviewerCount}; checks: ${detail.requirements.checksRequired ? 'required' : 'no'}; block confirmations: ${detail.requirements.blockConfirmations}; missing: ${detail.requirements.missing.join(', ') || '(none)'}`
+  return `# Review ${review.ref} â€” ${review.verdict ?? review.phase}${historical}
 
-- Task: ${review.taskId}
-- Round: ${review.round} / 3
+- Task: ${taskLine}
+- Round: ${review.round} / 3${review.verificationOnly ? ' (verification-only pass)' : ''}
 - Risk: ${review.risk}
 - Phase: ${review.phase}
-- Reviewer: ${review.reviewer ?? '(unrecorded)'} (fresh context: ${review.freshContext ? 'yes' : 'no'})
+- Reviewer: ${review.reviewer ?? '(unrecorded)'}${review.reviewers.length > 1 ? `; reviewers: ${review.reviewers.join(', ')}` : ''} (fresh context: ${review.freshContext ? 'yes' : 'no'})
 - Head: ${review.headSha ?? '(unrecorded)'}
 - Diff: ${review.diffHash ?? '(unrecorded)'}
 - Oracle: ${review.oracle}
+
+## Criteria
+${criteria}
+
+## Risk requirements
+${requirements}
 
 ## Findings
 ${findings}
@@ -602,25 +719,36 @@ function taskCompletionText(store: HarnessStore, taskId: string): string {
     review === null
       ? 'No review exists yet. Call review_start after the implementation and project checks are ready.'
       : `Review ${review.ref}, round ${review.round}, phase ${review.phase}, ${review.openFindings} open finding(s), canComplete=${review.canComplete}.`
-  return `Complete task ${taskId} — ${task.title} through the adversarial review gate.
+  return `Complete task ${taskId} â€” ${task.title} through the adversarial review gate.
 
 ${reviewLine}
 
 1. Run the project gates (lint, typecheck, tests, build, security where the repo has it). Capture the exact command and exit code.
-2. If the review is not started, call review_start({ taskId: "${taskId}", headSha: <git rev-parse HEAD>, diffHash, changedPaths, oracle, reviewer, freshContext: true }). The oracle is the task’s acceptance criteria, quoted before reading the code.
-3. Spawn a fresh-context finder (or one per lens) with the code-review prompt. It records candidates only — no fixes, no final severity.
-4. For every candidate, spawn a skeptic with the review-refute prompt. It sees the claim and evidence, not the finder’s reasoning. Blockers/majors need a second confirming refuter.
+2. If the review is not started, call review_start({ taskId: "${taskId}", headSha: <git rev-parse HEAD>, diffHash, changedPaths, oracle, reviewer, freshContext: true }). The oracle is the taskâ€™s acceptance criteria, quoted before reading the code.
+3. Spawn a fresh-context finder (or one per lens) with the code-review prompt. It records candidates only â€” no fixes, no final severity.
+4. For every candidate, spawn a skeptic with the review-refute prompt. It sees the claim and evidence, not the finderâ€™s reasoning. Blockers/majors need a second confirming refuter.
 5. Run the review-triage prompt. Fix every confirmed or plausible finding; fix the class, not the line. Record waivers only with a decision_append decision.
 6. Record checks with review_check and coverage with review_coverage for the required lenses.
-7. Start the next round with review_start and re-review the delta. Fixes must be verified by a later round; the close will refuse otherwise.
-8. Call review_close with the final headSha. Then task_update({ id: "${taskId}", status: "done", headSha: <same SHA> }).
-9. Record the outcome in session_log_add and refresh handoff_set before ending.
+7. Start the next round with review_start and re-review the delta. Fixes must be verified by a later round; the close will refuse otherwise. After round 3 fixes, exactly one verification-only round (fresh context, checks, required lenses) may verify them; any new material finding or further fix requires escalation or splitting the task.
+8. For structured tasks, call review_verify_criteria for each selected criterion (verified with evidence or unverified with a recorded decisionRef exception), then call review_close with the final headSha. Then task_update({ id: "${taskId}", status: "done", headSha: <same SHA> }).
+9. Record the outcome in session_log_add and refresh handoff_set (or session_close with scoped handoffChanges and expectedRevision; stale revision conflicts roll back the whole close) before ending.
 
 If the gate blocks, read the exact code in the error: review-required, review-open, review-stale, review-checks, review-lens-missing, review-round-cap. Fix the named gap; do not mark the task done around the gate.`
 }
 
+function formatReviewTask(task: ReviewTaskSummary): string {
+  if (task.historical) {
+    const detail = task.tombstone ? 'tombstone-only history' : 'historical record'
+    return `${task.id} â€” historical task (${detail}; read-only, cannot authorize completion)`
+  }
+  if (task.archived) {
+    return `${task.id} â€” ${task.title ?? '(untitled)'} (archived; ${task.status ?? 'unknown'})`
+  }
+  return `${task.id} â€” ${task.title ?? '(untitled)'} (${task.status ?? 'unknown'})`
+}
+
 function formatFinding(finding: ReviewFindingDetail): string {
-  return `${finding.ref} — ${finding.title} [${finding.severity}, ${finding.status}]
+  return `${finding.ref} â€” ${finding.title} [${finding.severity}, ${finding.status}]
 - Lens: ${finding.lens}; file: ${finding.file}:${finding.line}
 - Claim: ${finding.claim}
 - Failure mode: ${finding.failureMode}

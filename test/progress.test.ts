@@ -4,7 +4,7 @@ import type { Handoff } from '../src/repositories/handoff.js'
 import type { SessionLogEntry } from '../src/repositories/session-log.js'
 import type { Overview } from '../src/store.js'
 
-import { createTestHarness, type TestHarness } from './support.js'
+import { createTestHarness, resourceText, type TestHarness } from './support.js'
 
 let harness: TestHarness
 
@@ -156,6 +156,116 @@ describe('decision_append', () => {
   })
 })
 
+describe('cursor pagination for decisions and session log', () => {
+  it('walks 25 decisions exactly once through resource and tool cursors', async () => {
+    for (let index = 0; index < 25; index += 1) {
+      await appendDecision({ title: `decision ${index}`, body: `body ${index}` })
+    }
+    const resource = (await resourceText(harness, 'harness://decisions')) as {
+      decisions: { ref: string }[]
+      total: number
+      nextCursor: string | null
+      truncated: boolean
+    }
+    expect(resource.total).toBe(25)
+    expect(resource.decisions).toHaveLength(20)
+    expect(resource.decisions[0]?.ref).toBe('D25')
+    expect(resource.decisions.at(-1)?.ref).toBe('D6')
+    expect(resource.nextCursor).not.toBeNull()
+    expect(resource.truncated).toBe(true)
+    const resourceTail = (await harness.ok('decision_list', {
+      cursor: resource.nextCursor,
+    })) as {
+      decisions: Decision[]
+      total: number
+      nextCursor: string | null
+    }
+    expect(resourceTail.total).toBe(25)
+    expect(resourceTail.decisions.map((decision) => decision.ref)).toEqual([
+      'D5',
+      'D4',
+      'D3',
+      'D2',
+      'D1',
+    ])
+    expect(resourceTail.nextCursor).toBeNull()
+    const fromResource = [
+      ...resource.decisions.map((decision) => decision.ref),
+      ...resourceTail.decisions.map((decision) => decision.ref),
+    ]
+    expect(new Set(fromResource).size).toBe(25)
+
+    const walked: string[] = []
+    let cursor: string | null = null
+    do {
+      const page = (await harness.ok(
+        'decision_list',
+        cursor === null ? { limit: 7 } : { limit: 7, cursor },
+      )) as { decisions: Decision[]; total: number; nextCursor: string | null }
+      expect(page.total).toBe(25)
+      for (const decision of page.decisions) walked.push(decision.ref)
+      cursor = page.nextCursor
+    } while (cursor !== null)
+    expect(walked).toEqual(Array.from({ length: 25 }, (_, index) => `D${25 - index}`))
+    expect(new Set(walked).size).toBe(25)
+  })
+
+  it('walks 25 session log entries exactly once and keeps latest rows in the resource default', async () => {
+    for (let index = 0; index < 25; index += 1) {
+      await harness.ok('session_log_add', {
+        session: `s-${String(index).padStart(2, '0')}`,
+        outcome: `outcome ${index}`,
+      })
+    }
+    const resource = (await resourceText(harness, 'harness://session-log')) as {
+      entries: SessionLogEntry[]
+      total: number
+      nextCursor: string | null
+      truncated: boolean
+    }
+    expect(resource.total).toBe(25)
+    expect(resource.entries).toHaveLength(20)
+    expect(resource.entries.map((entry) => entry.session)).toEqual(
+      Array.from({ length: 20 }, (_, index) => `s-${String(index + 5).padStart(2, '0')}`),
+    )
+    expect(resource.nextCursor).not.toBeNull()
+    expect(resource.truncated).toBe(true)
+    const older = (await harness.ok('session_log_list', {
+      cursor: resource.nextCursor,
+    })) as { entries: SessionLogEntry[]; total: number; nextCursor: string | null }
+    expect(older.total).toBe(25)
+    expect(older.entries.map((entry) => entry.session)).toEqual([
+      's-00',
+      's-01',
+      's-02',
+      's-03',
+      's-04',
+    ])
+    expect(older.nextCursor).toBeNull()
+    const fromResource = [
+      ...resource.entries.map((entry) => entry.id),
+      ...older.entries.map((entry) => entry.id),
+    ]
+    expect(new Set(fromResource).size).toBe(25)
+
+    const walked: number[] = []
+    let cursor: string | null = null
+    do {
+      const page = (await harness.ok(
+        'session_log_list',
+        cursor === null ? { limit: 7 } : { limit: 7, cursor },
+      )) as { entries: SessionLogEntry[]; total: number; nextCursor: string | null }
+      expect(page.total).toBe(25)
+      for (const entry of page.entries) walked.push(entry.id)
+      cursor = page.nextCursor
+    } while (cursor !== null)
+    expect(new Set(walked).size).toBe(25)
+    expect(walked.sort((left, right) => left - right)).toEqual(
+      Array.from({ length: 25 }, (_, index) => index + 1),
+    )
+  })
+})
+
 describe('handoff', () => {
   it('starts empty', async () => {
     const empty = asHandoff(await harness.ok('handoff_get'))
@@ -297,5 +407,63 @@ describe('overview', () => {
     expect(snapshot.recentDecisions).toEqual([expect.objectContaining({ ref: 'D1' })])
     expect(snapshot.recentSessionLog).toEqual([expect.objectContaining({ session: 'log-line' })])
     expect(snapshot.plan.sections).toBe(1)
+  })
+})
+
+describe('decision history visibility', () => {
+  it('hides decisions superseded by a current successor while preserve history and exact refs', async () => {
+    const d1 = await appendDecision({ title: 'old rule token', body: 'historytoken original rule' })
+    const d2 = await appendDecision({
+      title: 'middle rule token',
+      body: 'historytoken middle rule',
+      supersedes: d1.ref,
+    })
+    await appendDecision({
+      title: 'current rule token',
+      body: 'historytoken current rule',
+      supersedes: d2.ref,
+    })
+    await appendDecision({
+      title: 'alternate current token',
+      body: 'historytoken alternate rule',
+      supersedes: d1.ref,
+    })
+    const ordinary = (await harness.ok('decision_list')) as {
+      decisions: Decision[]
+      total: number
+    }
+    expect(ordinary.decisions.map((decision) => decision.ref)).toEqual(['D4', 'D3'])
+    expect(ordinary.total).toBe(2)
+    const history = (await harness.ok('decision_list', { includeSuperseded: true })) as {
+      decisions: Decision[]
+      total: number
+    }
+    expect(history.decisions.map((decision) => decision.ref)).toEqual(['D4', 'D3', 'D2', 'D1'])
+    expect(history.total).toBe(4)
+    const original = asDecision(await harness.ok('decision_get', { ref: 'D1' }))
+    expect(original.title).toBe('old rule token')
+    const resource = (await resourceText(harness, 'harness://decisions')) as {
+      decisions: { ref: string }[]
+      total: number
+    }
+    expect(resource.decisions.map((decision) => decision.ref)).toEqual(['D4', 'D3'])
+    expect(resource.total).toBe(2)
+    const historyResource = (await resourceText(harness, 'harness://decisions/history')) as {
+      decisions: { ref: string }[]
+      total: number
+    }
+    expect(historyResource.decisions.map((decision) => decision.ref)).toEqual([
+      'D4',
+      'D3',
+      'D2',
+      'D1',
+    ])
+    expect(historyResource.total).toBe(4)
+    const search = (await harness.ok('search', { query: 'historytoken' })) as {
+      decisions: { ref: string }[]
+      totals: { decisions: number }
+    }
+    expect(search.decisions.map((decision) => decision.ref)).toEqual(['D4', 'D3'])
+    expect(search.totals.decisions).toBe(2)
   })
 })

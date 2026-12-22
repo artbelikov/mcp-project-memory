@@ -1,4 +1,5 @@
 import type { DatabaseSync, StatementSync } from 'node:sqlite'
+import { withTransaction } from '../db/database.js'
 import { HarnessError } from '../errors.js'
 import {
   assertMaxLength,
@@ -36,14 +37,28 @@ type PlanRow = {
   updated_at: string
 }
 
+type PlanOrderRow = {
+  id: string
+  position: number
+}
+
+const MIN_PLAN_GAP = 1e-6
+
 export class PlanRepository {
+  private readonly db: DatabaseSync
   private readonly upsertSection: StatementSync
   private readonly upsertSectionPosition: StatementSync
   private readonly selectAll: StatementSync
+  private readonly selectAllOrdered: StatementSync
   private readonly selectById: StatementSync
+  private readonly selectOrderRowById: StatementSync
+  private readonly selectMaxPosition: StatementSync
+  private readonly selectNextAfter: StatementSync
+  private readonly updatePosition: StatementSync
   private readonly deleteSection: StatementSync
 
   constructor(db: DatabaseSync) {
+    this.db = db
     this.upsertSection = db.prepare(
       `INSERT INTO plan_sections (id, title, content, position, updated_at)
        VALUES (?, ?, ?, ?, ?)
@@ -54,8 +69,21 @@ export class PlanRepository {
        VALUES (?, ?, ?, ?, ?)
        ON CONFLICT(id) DO UPDATE SET title = excluded.title, content = excluded.content, position = excluded.position, updated_at = excluded.updated_at`,
     )
-    this.selectAll = db.prepare('SELECT * FROM plan_sections ORDER BY position ASC')
+    this.selectAll = db.prepare('SELECT * FROM plan_sections ORDER BY position ASC, id ASC')
+    this.selectAllOrdered = db.prepare(
+      'SELECT id, position FROM plan_sections ORDER BY position ASC, id ASC',
+    )
     this.selectById = db.prepare('SELECT * FROM plan_sections WHERE id = ?')
+    this.selectOrderRowById = db.prepare('SELECT id, position FROM plan_sections WHERE id = ?')
+    this.selectMaxPosition = db.prepare(
+      'SELECT COALESCE(MAX(position), 0) AS max FROM plan_sections',
+    )
+    this.selectNextAfter = db.prepare(
+      `SELECT id, position FROM plan_sections
+       WHERE position > ? OR (position = ? AND id > ?)
+       ORDER BY position ASC, id ASC LIMIT 1`,
+    )
+    this.updatePosition = db.prepare('UPDATE plan_sections SET position = ? WHERE id = ?')
     this.deleteSection = db.prepare('DELETE FROM plan_sections WHERE id = ?')
   }
 
@@ -63,15 +91,17 @@ export class PlanRepository {
     const id = assertSectionId(input.id)
     const title = assertString(input.title, 'title', MAX_SECTION_TITLE_LENGTH)
     assertMaxLength(input.content, 'content', MAX_SECTION_CONTENT_LENGTH)
-    const existing = this.selectById.get(id)
     const at = nowIso()
-    if (existing !== undefined) {
-      this.upsertSection.run(id, title, input.content, 0, at)
+    return withTransaction(this.db, () => {
+      const existing = this.selectById.get(id)
+      if (existing !== undefined) {
+        this.upsertSection.run(id, title, input.content, 0, at)
+        return this.get(id)
+      }
+      const position = this.resolvePosition(input.after)
+      this.upsertSectionPosition.run(id, title, input.content, position, at)
       return this.get(id)
-    }
-    const position = this.resolvePosition(input.after)
-    this.upsertSectionPosition.run(id, title, input.content, position, at)
-    return this.get(id)
+    })
   }
 
   get(id: string): PlanSection {
@@ -95,6 +125,13 @@ export class PlanRepository {
     })
   }
 
+  summary(): { sections: number; updatedAt: string | null } {
+    const row = this.db
+      .prepare('SELECT COUNT(*) AS n, MAX(updated_at) AS updated_at FROM plan_sections')
+      .get() as { n: number; updated_at: string | null }
+    return { sections: row.n, updatedAt: row.updated_at }
+  }
+
   delete(id: string): { id: string } {
     this.get(id)
     this.deleteSection.run(id)
@@ -109,20 +146,37 @@ export class PlanRepository {
   }
 
   private resolvePosition(afterId: string | undefined): number {
-    const rows = this.selectAll.all() as unknown as PlanRow[]
     if (afterId === undefined) {
-      const maxPosition = rows.reduce((max, row) => Math.max(max, row.position), 0)
-      return maxPosition + 1
+      const max = this.selectMaxPosition.get() as { max: number }
+      return Number(max.max) + 1
     }
-    const after = this.selectById.get(afterId)
-    if (after === undefined) {
+    const anchor = this.selectOrderRowById.get(afterId) as unknown as PlanOrderRow | undefined
+    if (anchor === undefined) {
       throw new HarnessError('not-found', `plan section "${afterId}" does not exist`)
     }
-    const afterRow = after as unknown as PlanRow
-    const nextRow = rows.find((row) => row.position > afterRow.position)
-    return nextRow === undefined
-      ? afterRow.position + 1
-      : (afterRow.position + nextRow.position) / 2
+    const next = this.selectNextAfter.get(anchor.position, anchor.position, anchor.id) as unknown as
+      | PlanOrderRow
+      | undefined
+    if (next === undefined) return anchor.position + 1
+    const gap = next.position - anchor.position
+    if (gap <= MIN_PLAN_GAP) {
+      this.rebalance()
+      return this.resolvePosition(afterId)
+    }
+    const midpoint = anchor.position + gap / 2
+    if (!(midpoint > anchor.position && midpoint < next.position)) {
+      this.rebalance()
+      return this.resolvePosition(afterId)
+    }
+    return midpoint
+  }
+
+  private rebalance(): void {
+    const rows = this.selectAllOrdered.all() as unknown as PlanOrderRow[]
+    for (const [index, row] of rows.entries()) {
+      const target = index + 1
+      if (row.position !== target) this.updatePosition.run(target, row.id)
+    }
   }
 }
 

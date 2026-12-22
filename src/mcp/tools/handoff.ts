@@ -1,8 +1,56 @@
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import { z } from 'zod'
+import type { HandoffScopeInput, HandoffWriteOptions } from '../../repositories/handoff.js'
 import type { HarnessStore } from '../../store.js'
 import { MAX_HANDOFF_BODY_LENGTH } from '../../util.js'
 import { asToolResult, guard } from '../support.js'
+
+const scopeSchema = z
+  .union([
+    z.enum(['global', 'project', 'task', 'worktree']),
+    z.object({
+      kind: z.enum(['global', 'project', 'task', 'worktree']).optional(),
+      type: z.enum(['global', 'project', 'task', 'worktree']).optional(),
+      scope: z.enum(['global', 'project', 'task', 'worktree']).optional(),
+      id: z.string().optional(),
+      scopeId: z.string().optional(),
+      taskId: z.string().optional(),
+      worktree: z.string().optional(),
+      projectId: z.string().optional(),
+    }),
+  ])
+  .optional()
+  .describe(
+    'Optional scope: global (existing default), project, task (taskId/scopeId), or worktree (safe relative label); precedence is global < project < worktree < task',
+  )
+const scopeFields = {
+  scope: scopeSchema,
+  scopeId: z
+    .string()
+    .optional()
+    .describe(
+      'Safe scope id/label: task id for task scope, safe relative label for worktree/project',
+    ),
+  taskId: z
+    .string()
+    .optional()
+    .describe('Task id shorthand for task scope (also adds task precedence)'),
+  worktree: z.string().optional().describe('Safe relative worktree label shorthand'),
+  projectId: z.string().optional().describe('Safe project scope label'),
+}
+const expectedRevisionSchema = z
+  .number()
+  .int()
+  .min(0)
+  .optional()
+  .describe(
+    'Expected current revision of this scope+name section; zero for a new section. A mismatch fails with the current revision; omit for a serialized last-write-wins write',
+  )
+const claimTokenSchema = z
+  .string()
+  .optional()
+  .describe('Owner claim token; required when writing task-scoped handoff on a claimed task')
+const tokenAliasSchema = z.string().optional().describe('Alias for claimToken')
 
 export function registerHandoffTools(server: McpServer, store: HarnessStore): void {
   server.registerTool(
@@ -10,10 +58,11 @@ export function registerHandoffTools(server: McpServer, store: HarnessStore): vo
     {
       title: 'Read handoff',
       description:
-        'Read the current handoff block — the authoritative "here is where we are" snapshot the previous working session wrote (last-completed, next-up, blockers, follow-ups…). Read this FIRST in every session, together with task_next; it decides what you implement and what you report. Each section reports its current `length` and the `limit`, so you can size an edit (length + addition) before writing instead of guessing.',
+        'Read the current handoff block — the authoritative "here is where we are" snapshot the previous working session wrote (last-completed, next-up, blockers, follow-ups…). Without scope it returns existing global sections only; pass scope project/task/worktree (safe labels, no absolute paths) to read effective merged sections with precedence global < project < worktree < task. Each section reports its scope, scopeId, revision, current `length` and the `limit`, so you can size an edit (length + addition) and use expectedRevision before writing. Use session_resume as the single startup read; call handoff_get for the full handoff body or scoped handoff details without duplicating startup calls.',
+      inputSchema: { ...scopeFields },
       annotations: { readOnlyHint: true },
     },
-    guard(() => asToolResult(store.handoff.get())),
+    guard((args: HandoffScopeInput) => asToolResult(store.handoff.get(args))),
   )
 
   server.registerTool(
@@ -21,7 +70,7 @@ export function registerHandoffTools(server: McpServer, store: HarnessStore): vo
     {
       title: 'Write handoff section',
       description:
-        'Atomically write ONE handoff section: `name` upserts a short section key (≤48 chars), `body` is the full replacement text (≤4000 chars; empty body deletes the section). Canonical names: last-completed, next-up, blockers, follow-ups, pushed — invent new keys only when truly necessary. Update this before ending the session; keep each section to a few short bullets. The latest session owns the block. On overflow the error reports the actual length and overage. For a small addition to a near-full section, prefer handoff_append instead of resending the whole body.',
+        'Atomically write ONE handoff section: `name` upserts a short section key (≤48 chars), `body` is the full replacement text (≤4000 chars; empty body deletes the section). Global scope is the default and preserves existing sections; scope project/task/worktree uses safe labels (no absolute paths) with precedence global < project < worktree < task. Pass expectedRevision from the last read to make concurrent writes conflict on the same revision (one succeeds, the other gets an actionable current-revision error); omit it for a serialized last-write-wins write. Task-scoped writes require a live task and its claimToken while the task is claimed; archived/deleted tasks retire their task-scoped sections. Canonical names: last-completed, next-up, blockers, follow-ups, pushed. The latest session owns the block. On overflow the error reports the actual length and overage. For a small addition to a near-full section, prefer handoff_append instead of resending the whole body.',
       inputSchema: {
         name: z
           .string()
@@ -33,10 +82,36 @@ export function registerHandoffTools(server: McpServer, store: HarnessStore): vo
           .describe(
             `Full replacement text; max ${MAX_HANDOFF_BODY_LENGTH} characters; empty body deletes the section`,
           ),
+        ...scopeFields,
+        expectedRevision: expectedRevisionSchema,
+        claimToken: claimTokenSchema,
+        token: tokenAliasSchema,
       },
     },
-    guard((args: { name: string; body: string }) =>
-      asToolResult(store.handoff.set(args.name, args.body)),
+    guard(
+      (args: {
+        name: string
+        body: string
+        scope?: unknown
+        scopeId?: string
+        taskId?: string
+        worktree?: string
+        projectId?: string
+        expectedRevision?: number
+        claimToken?: string
+        token?: string
+      }) =>
+        asToolResult(
+          store.handoff.set(args.name, args.body, {
+            scope: args.scope,
+            scopeId: args.scopeId,
+            taskId: args.taskId,
+            worktree: args.worktree,
+            projectId: args.projectId,
+            expectedRevision: args.expectedRevision,
+            claimToken: args.claimToken ?? args.token,
+          } satisfies HandoffWriteOptions),
+        ),
     ),
   )
 
@@ -44,7 +119,7 @@ export function registerHandoffTools(server: McpServer, store: HarnessStore): vo
     'handoff_append',
     {
       title: 'Append to handoff section',
-      description: `Append text to ONE handoff section without resending its body — the fix for editing a near-full section. The text is newline-separated from the existing body (or creates the section if absent); the combined body must stay ≤${MAX_HANDOFF_BODY_LENGTH} characters. On overflow the error reports the resulting length and overage, so you know exactly how much to trim. Empty text is a no-op. Use handoff_set for full replacement; use this for small additions.`,
+      description: `Append text to ONE handoff section without resending its body — the fix for editing a near-full section. The text is newline-separated from the existing body (or creates the section if absent); the combined body must stay ≤${MAX_HANDOFF_BODY_LENGTH} characters. Supports the same global/project/task/worktree scopes and precedence as handoff_set. Pass expectedRevision to detect concurrent edits: two appends with the same expected revision yield one success and one actionable conflict, and serialized appends never lose text. On overflow the error reports the resulting length and overage, so you know exactly how much to trim. Empty text is a no-op. Use handoff_set for full replacement; use this for small additions.`,
       inputSchema: {
         name: z
           .string()
@@ -56,10 +131,36 @@ export function registerHandoffTools(server: McpServer, store: HarnessStore): vo
           .describe(
             `Text to append; newline-separated from the existing body; the combined body must stay ≤${MAX_HANDOFF_BODY_LENGTH} characters`,
           ),
+        ...scopeFields,
+        expectedRevision: expectedRevisionSchema,
+        claimToken: claimTokenSchema,
+        token: tokenAliasSchema,
       },
     },
-    guard((args: { name: string; text: string }) =>
-      asToolResult(store.handoff.append(args.name, args.text)),
+    guard(
+      (args: {
+        name: string
+        text: string
+        scope?: unknown
+        scopeId?: string
+        taskId?: string
+        worktree?: string
+        projectId?: string
+        expectedRevision?: number
+        claimToken?: string
+        token?: string
+      }) =>
+        asToolResult(
+          store.handoff.append(args.name, args.text, {
+            scope: args.scope,
+            scopeId: args.scopeId,
+            taskId: args.taskId,
+            worktree: args.worktree,
+            projectId: args.projectId,
+            expectedRevision: args.expectedRevision,
+            claimToken: args.claimToken ?? args.token,
+          } satisfies HandoffWriteOptions),
+        ),
     ),
   )
 }

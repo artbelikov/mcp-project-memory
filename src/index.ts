@@ -1,7 +1,9 @@
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js'
-import { resolveConfig, SERVER_NAME } from './config.js'
+import { resolveClock, resolveConfig, SERVER_NAME, SERVER_VERSION } from './config.js'
 import { closeDatabase, openDatabase } from './db/database.js'
+import { currentSchemaVersion } from './db/migrations.js'
 import { buildHarnessServer } from './mcp/server.js'
+import { getProjectIdentity } from './repositories/project.js'
 import { createHarnessStore } from './store.js'
 
 async function main(): Promise<void> {
@@ -21,11 +23,15 @@ async function main(): Promise<void> {
     shutdown()
     process.exit(0)
   })
+  const clock = resolveClock(process.env)
   const server = buildHarnessServer(
     createHarnessStore(db, {
       reviewGate: config.reviewGate,
       readinessGate: config.readinessGate,
+      profile: config.profile,
+      ...(clock === undefined ? {} : { clock }),
     }),
+    { profile: config.profile },
   )
   try {
     await server.connect(new StdioServerTransport())
@@ -36,7 +42,10 @@ async function main(): Promise<void> {
     shutdown()
     process.exit(1)
   }
-  process.stderr.write(`${SERVER_NAME} ready — sqlite at ${config.databasePath}\n`)
+  const project = getProjectIdentity(db)
+  process.stderr.write(
+    `${SERVER_NAME} ready — project ${project.id} (${project.name}), profile=${config.profile}, schema v${currentSchemaVersion()}, review=${config.reviewGate}, readiness=${config.readinessGate}, server v${SERVER_VERSION}\n`,
+  )
 }
 
 main().catch((error) => {

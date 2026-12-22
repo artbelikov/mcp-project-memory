@@ -117,4 +117,68 @@ describe('plan', () => {
     const deleted = await harness.err('plan_delete', { id: 'a' })
     expect(deleted).toBe('not-found: plan section "a" does not exist')
   })
+
+  it('keeps each latest same-anchor insert directly after the anchor across 100 insertions with distinct positions', async () => {
+    await putSection({ id: 'anchor', title: 'Anchor', content: 'anchor' })
+    await putSection({ id: 'tail', title: 'Tail', content: 'tail' })
+    const inserted: string[] = []
+    for (let index = 0; index < 100; index += 1) {
+      const id = `insert-${String(index).padStart(3, '0')}`
+      inserted.push(id)
+      const section = await putSection({
+        id,
+        title: `Insert ${index}`,
+        content: `body ${index}`,
+        after: 'anchor',
+      })
+      const outline = await listPlan()
+      expect(outline[0]?.id).toBe('anchor')
+      expect(outline[1]?.id).toBe(id)
+      expect(section.id).toBe(id)
+    }
+    const outline = await listPlan()
+    expect(outline.map((section) => section.id)).toEqual([
+      'anchor',
+      ...[...inserted].reverse(),
+      'tail',
+    ])
+    const positions: number[] = []
+    for (const section of outline) {
+      const full = asSection(await harness.ok('plan_get', { id: section.id }))
+      positions.push(full.position)
+    }
+    expect(new Set(positions).size).toBe(positions.length)
+    for (let index = 1; index < positions.length; index += 1) {
+      expect(positions[index] ?? 0).toBeGreaterThan(positions[index - 1] ?? 0)
+    }
+    const exported = (await harness.ok('harness_export')) as Record<string, unknown>
+    const restored = await createTestHarness()
+    try {
+      await restored.ok('harness_import', { data: exported, mode: 'replace' })
+      const restoredSections = (
+        (await restored.ok('plan_list')) as { sections: PlanSectionSummary[] }
+      ).sections
+      expect(restoredSections.map((section) => section.id)).toEqual(
+        outline.map((section) => section.id),
+      )
+      const stored = (await restored.ok('plan_get', { id: 'anchor' })) as PlanSection
+      expect(stored.position).toBe(positions[0])
+    } finally {
+      await restored.dispose()
+    }
+  })
+
+  it('retains position when an existing section is re-put with an after anchor', async () => {
+    const first = await putSection({ id: 'first', title: 'First', content: 'one' })
+    await putSection({ id: 'second', title: 'Second', content: 'two' })
+    await putSection({ id: 'third', title: 'Third', content: 'three' })
+    const updated = await putSection({
+      id: 'first',
+      title: 'First updated',
+      content: 'one updated',
+      after: 'third',
+    })
+    expect(updated.position).toBe(first.position)
+    expect((await listPlan()).map((section) => section.id)).toEqual(['first', 'second', 'third'])
+  })
 })

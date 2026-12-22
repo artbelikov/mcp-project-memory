@@ -5,11 +5,14 @@ import {
   type CloseReviewInput,
   COVERAGE_RESULTS,
   type CoverageInput,
+  type CriterionVerifyInput,
+  encodeReviewCursor,
   FINDING_SEVERITIES,
   type FindingInput,
   REFUTATION_VERDICTS,
   RESOLUTION_STATUSES,
   REVIEW_LENSES,
+  REVIEW_LIST_MAX_LIMIT,
   REVIEW_PHASES,
   REVIEW_RISKS,
   type RefutationInput,
@@ -34,15 +37,32 @@ import {
   MAX_REFUTATION_REASONING_LENGTH,
   MAX_REFUTATION_REPRO_LENGTH,
   MAX_REVIEW_HEAD_LENGTH,
+  MAX_REVIEW_JUSTIFICATION_LENGTH,
   MAX_REVIEW_ORACLE_LENGTH,
   MAX_REVIEW_PATH_LENGTH,
   MAX_REVIEW_SUMMARY_LENGTH,
 } from '../../util.js'
+import { buildBoundedPage, LIST_PAGE_MAX_BYTES } from '../response.js'
 import { asToolResult, guard } from '../support.js'
 
 const refSchema = z.string().describe('Review ref like CR1')
+const claimTokenField = z
+  .string()
+  .optional()
+  .describe('Owner claim token; required while the task has an active claim lease')
+const tokenField = z.string().optional().describe('Alias for claimToken')
+const claimFields = { claimToken: claimTokenField, token: tokenField }
+type ClaimFields = { claimToken?: string; token?: string }
+function resolveClaimToken(args: ClaimFields): string | undefined {
+  return args.claimToken ?? args.token
+}
 const lensSchema = z.enum(REVIEW_LENSES)
 const severitySchema = z.enum(FINDING_SEVERITIES)
+const nonBlankString = (description: string) =>
+  z
+    .string()
+    .refine((value) => value.trim().length > 0, { message: 'must not be empty or whitespace' })
+    .describe(description)
 
 export function registerReviewTools(server: McpServer, store: HarnessStore): void {
   server.registerTool(
@@ -50,18 +70,15 @@ export function registerReviewTools(server: McpServer, store: HarnessStore): voi
     {
       title: 'Start or advance a code review',
       description:
-        'Open the adversarial review gate for a task, or advance it to a new round after fixes. One review per task; rounds are capped at 3. Non-exempt reviews require the task to be in-progress, an oracle (the quoted acceptance criteria, defaults to the task spec) and a reviewer identity; medium/high risk also require freshContext:true. Returns the review row; use the code-review prompt for the finder brief. A new round is refused while candidates are unrefuted or findings are unresolved.',
+        'Open the adversarial review gate for a task, or advance the active review cycle to a new round after fixes. Each cycle binds immutable task identity, task spec hash/snapshot and readiness revision to the review; paths, lines, risk, head and diff are recorded on the cycle row and same-cycle rounds may advance them (risk stays monotonic; explicit lowering needs riskJustification). Changed spec/readiness or verified-scope changes revoke the old approval and start a new cycle with a new CR ref; new cycles never inherit the prior cycle base/head/diff, so supply fresh head/diff inputs and close at fresh values. Rounds are capped at 3 discovery/fix rounds within a cycle; if round 3 records fixes, exactly one verification-only round 4 (fresh context, checks, required lenses; no new findings or fixes) may verify them before escalation or splitting is required. Reopening completed work starts a new cycle. Non-exempt reviews require the task to be in-progress, an oracle (the quoted acceptance criteria, defaults to the task spec) and a reviewer identity; medium/high/critical risk also require a current readiness drill (enforced at start when HARNESS_READINESS_GATE=enforce and reported/gated by the combined off/warn/enforce mode), freshContext:true, and critical adds two distinct independent reviewers (reviewer plus reviewers). Returns the active review row; use the code-review prompt for the finder brief. A new round is refused while candidates are unrefuted or findings are unresolved.',
       inputSchema: {
         taskId: z.string().describe('Task id to review'),
-        baseRef: z
-          .string()
-          .optional()
-          .describe(
-            `Base branch/ref the diff is measured from; max ${MAX_REVIEW_HEAD_LENGTH} chars`,
-          ),
-        baseSha: z.string().optional().describe('Base commit SHA'),
-        headSha: z.string().optional().describe('Head commit SHA under review'),
-        diffHash: z.string().optional().describe('Stable fingerprint of the reviewed diff'),
+        baseRef: nonBlankString(
+          `Base branch/ref the diff is measured from; max ${MAX_REVIEW_HEAD_LENGTH} chars`,
+        ).optional(),
+        baseSha: nonBlankString('Base commit SHA').optional(),
+        headSha: nonBlankString('Head commit SHA under review').optional(),
+        diffHash: nonBlankString('Stable fingerprint of the reviewed diff').optional(),
         changedPaths: z
           .array(z.string())
           .optional()
@@ -76,6 +93,12 @@ export function registerReviewTools(server: McpServer, store: HarnessStore): voi
           .enum(REVIEW_RISKS)
           .optional()
           .describe('Risk tier; derived from changedPaths when omitted'),
+        riskJustification: z
+          .string()
+          .optional()
+          .describe(
+            `Justification required to lower risk below max(derived, unknown-scope floor, same-cycle baseline) with fully known scope; max ${MAX_REVIEW_JUSTIFICATION_LENGTH} chars`,
+          ),
         oracle: z
           .string()
           .optional()
@@ -86,12 +109,19 @@ export function registerReviewTools(server: McpServer, store: HarnessStore): voi
           .string()
           .optional()
           .describe('Reviewer identity: subagent id, model, or session label'),
+        reviewers: z
+          .array(z.string())
+          .optional()
+          .describe(
+            'Additional independent reviewer identities; critical risk requires two distinct reviewers',
+          ),
         freshContext: z
           .boolean()
           .optional()
           .describe(
-            'True when the reviewer has no conversation history; required for medium/high risk',
+            'True when the reviewer has no conversation history; required for medium/high/critical risk and the verification-only pass',
           ),
+        ...claimFields,
       },
     },
     guard(
@@ -104,10 +134,14 @@ export function registerReviewTools(server: McpServer, store: HarnessStore): voi
         changedPaths?: string[]
         linesChanged?: number
         risk?: (typeof REVIEW_RISKS)[number]
+        riskJustification?: string
         oracle?: string
         reviewer?: string
+        reviewers?: string[]
         freshContext?: boolean
-      }) => asToolResult(store.reviews.start(args)),
+        claimToken?: string
+        token?: string
+      }) => asToolResult(store.reviews.start({ ...args, claimToken: resolveClaimToken(args) })),
     ),
   )
 
@@ -161,10 +195,11 @@ export function registerReviewTools(server: McpServer, store: HarnessStore): voi
             }),
           )
           .min(1),
+        ...claimFields,
       },
     },
-    guard((args: { ref: string; findings: FindingInput[] }) =>
-      asToolResult(store.reviews.recordFindings(args.ref, args.findings)),
+    guard((args: { ref: string; findings: FindingInput[] } & ClaimFields) =>
+      asToolResult(store.reviews.recordFindings(args.ref, args.findings, resolveClaimToken(args))),
     ),
   )
 
@@ -209,10 +244,11 @@ export function registerReviewTools(server: McpServer, store: HarnessStore): voi
             }),
           )
           .min(1),
+        ...claimFields,
       },
     },
-    guard((args: { ref: string; verdicts: RefutationInput[] }) =>
-      asToolResult(store.reviews.refute(args.ref, args.verdicts)),
+    guard((args: { ref: string; verdicts: RefutationInput[] } & ClaimFields) =>
+      asToolResult(store.reviews.refute(args.ref, args.verdicts, resolveClaimToken(args))),
     ),
   )
 
@@ -254,10 +290,11 @@ export function registerReviewTools(server: McpServer, store: HarnessStore): voi
             }),
           )
           .min(1),
+        ...claimFields,
       },
     },
-    guard((args: { ref: string; resolutions: ResolutionInput[] }) =>
-      asToolResult(store.reviews.resolve(args.ref, args.resolutions)),
+    guard((args: { ref: string; resolutions: ResolutionInput[] } & ClaimFields) =>
+      asToolResult(store.reviews.resolve(args.ref, args.resolutions, resolveClaimToken(args))),
     ),
   )
 
@@ -266,7 +303,7 @@ export function registerReviewTools(server: McpServer, store: HarnessStore): voi
     {
       title: 'Record review checks',
       description:
-        'Record executable evidence for the current review round: lint, typecheck, test, build, security or a custom gate. Store the exact command and exit code. review_close requires at least one check in the current round and the latest run of every named check to be green. Record red runs too — a later green run supersedes them.',
+        'Record executable evidence for the current review round: lint, typecheck, test, build, security or a custom gate. Store the exact command and exit code. Commands compare to readiness promises after whitespace normalization and case folding; only the latest run per command counts, bound to the reviewed round, head and diff and recorded after the last fix. review_close requires fresh checks in the current round with green latest runs; under strict review+readiness gates every promise from the latest readiness drill and every structured task criterion must be verified. Record red runs too — a later green run of the same command supersedes them.',
       inputSchema: {
         ref: refSchema,
         checks: z
@@ -283,13 +320,20 @@ export function registerReviewTools(server: McpServer, store: HarnessStore): voi
                 .string()
                 .optional()
                 .describe(`Short tail of the output; max ${MAX_CHECK_OUTPUT_LENGTH} chars`),
+              headSha: nonBlankString(
+                'Head commit this check ran at; defaults to the review head',
+              ).optional(),
+              diffHash: nonBlankString(
+                'Diff fingerprint this check ran against; defaults to the review diff',
+              ).optional(),
             }),
           )
           .min(1),
+        ...claimFields,
       },
     },
-    guard((args: { ref: string; checks: CheckInput[] }) =>
-      asToolResult(store.reviews.recordChecks(args.ref, args.checks)),
+    guard((args: { ref: string; checks: CheckInput[] } & ClaimFields) =>
+      asToolResult(store.reviews.recordChecks(args.ref, args.checks, resolveClaimToken(args))),
     ),
   )
 
@@ -298,7 +342,7 @@ export function registerReviewTools(server: McpServer, store: HarnessStore): voi
     {
       title: 'Record review coverage',
       description:
-        'Record which files a lens actually examined and whether it came back clean or with findings. review_close requires a coverage row in the current round for every required lens: correctness for low risk, correctness + tests for medium, correctness + tests + security for high. Silence never implies coverage.',
+        'Record which files a lens actually examined and whether it came back clean or with findings. review_close requires a coverage row in the current round for every required lens by risk tier: none for trivial, correctness for low, correctness + tests for medium, + security for high, + data + blast-radius for critical. Silence never implies coverage.',
       inputSchema: {
         ref: refSchema,
         coverage: z
@@ -315,10 +359,42 @@ export function registerReviewTools(server: McpServer, store: HarnessStore): voi
             }),
           )
           .min(1),
+        ...claimFields,
       },
     },
-    guard((args: { ref: string; coverage: CoverageInput[] }) =>
-      asToolResult(store.reviews.recordCoverage(args.ref, args.coverage)),
+    guard((args: { ref: string; coverage: CoverageInput[] } & ClaimFields) =>
+      asToolResult(store.reviews.recordCoverage(args.ref, args.coverage, resolveClaimToken(args))),
+    ),
+  )
+
+  server.registerTool(
+    'review_verify_criteria',
+    {
+      title: 'Verify task criteria in a review',
+      description:
+        'Record criterion verification for the current review round: for each structured task criterion selected in readiness (or all task criteria), record status "verified" with evidence, or "unverified" with an optional recorded decisionRef exception. Review detail and completion report which criteria are verified and unverified; unverified criteria without a recorded exception decision block strict (review+readiness enforce) completion and warnings report gaps in warn mode. Verification is round-scoped and must be repeated after a later fix round.',
+      inputSchema: {
+        ref: refSchema,
+        criteria: z
+          .array(
+            z.object({
+              criterionRef: z.string().describe('Task criterion id like AC1'),
+              status: z.enum(['verified', 'unverified']),
+              evidence: z
+                .string()
+                .describe(`Proof or reason; max ${MAX_FINDING_EVIDENCE_LENGTH} chars`),
+              decisionRef: z
+                .string()
+                .optional()
+                .describe('D-number authorizing an unverified criterion exception'),
+            }),
+          )
+          .min(1),
+        ...claimFields,
+      },
+    },
+    guard((args: { ref: string; criteria: CriterionVerifyInput[] } & ClaimFields) =>
+      asToolResult(store.reviews.recordCriteria(args.ref, args.criteria, resolveClaimToken(args))),
     ),
   )
 
@@ -327,15 +403,14 @@ export function registerReviewTools(server: McpServer, store: HarnessStore): voi
     {
       title: 'Close the review gate',
       description:
-        'Close the review. Omit verdict to verify: every candidate must be refuted or resolved, fixes must have a later re-review round, the current round needs a green check and required lens coverage, and the reviewed head must match. Pass verdict:"exempt" with a summary for a non-code task (no findings allowed; medium/high risk also needs a decisionRef), or verdict:"escalated" with a summary after the round cap; an escalated review does not satisfy task completion. A decisionRef is required to close an escalated review as exempt.',
+        'Close the review. Omit verdict to verify: every candidate must be refuted or resolved, fixes must have a later re-review round, the current round needs fresh green checks and required lens coverage, a coverage row claiming findings needs a recorded candidate or resolution evidence in that lens, exceptions need recorded decisionRefs, and the reviewed head must match. Promised readiness commands must all be satisfied when both gates are enforce; warnings report gaps under warn and off reports its mode explicitly. Pass verdict:"exempt" with a summary for a non-code task (no findings allowed; medium/high/critical risk also needs a decisionRef), or verdict:"escalated" with a summary after the round cap; an escalated review does not satisfy task completion. A decisionRef is required to close an escalated review as exempt.',
       inputSchema: {
         ref: refSchema,
         verdict: z.enum(['exempt', 'escalated']).optional(),
-        headSha: z
-          .string()
-          .optional()
-          .describe(`Final reviewed commit SHA; max ${MAX_REVIEW_HEAD_LENGTH} chars`),
-        diffHash: z.string().optional().describe('Final reviewed diff fingerprint'),
+        headSha: nonBlankString(
+          `Final reviewed commit SHA; max ${MAX_REVIEW_HEAD_LENGTH} chars`,
+        ).optional(),
+        diffHash: nonBlankString('Final reviewed diff fingerprint').optional(),
         summary: z
           .string()
           .optional()
@@ -346,11 +421,14 @@ export function registerReviewTools(server: McpServer, store: HarnessStore): voi
           .string()
           .optional()
           .describe('Decision that authorizes closing an escalated review as exempt'),
+        ...claimFields,
       },
     },
-    guard((args: { ref: string } & CloseReviewInput) => {
+    guard((args: { ref: string } & CloseReviewInput & ClaimFields) => {
       const { ref, ...input } = args
-      return asToolResult(store.reviews.close(ref, input))
+      return asToolResult(
+        store.reviews.close(ref, { ...input, claimToken: resolveClaimToken(args) }),
+      )
     }),
   )
 
@@ -359,7 +437,7 @@ export function registerReviewTools(server: McpServer, store: HarnessStore): voi
     {
       title: 'Get a review',
       description:
-        'Fetch one review in full: the review row, every finding with its refutations, checks, coverage and the current completion gate (canComplete + blockers). Each finding carries a stable `ref` like CR1#3.',
+        'Fetch one review in full: the review row, its task summary (active, archived or historical tombstone-only work), every finding with its refutations, checks, coverage, structured criterion verification report, risk requirement status (required vs missing evidence), reconciliation of promised commands/coverage findings/decisions and the current completion gate (canComplete + blockers + warnings). Historical tombstone-only reviews remain readable but are read-only history that cannot authorize completion. Each finding carries a stable `ref` like CR1#3.',
       inputSchema: { ref: refSchema },
       annotations: { readOnlyHint: true },
     },
@@ -371,15 +449,31 @@ export function registerReviewTools(server: McpServer, store: HarnessStore): voi
     {
       title: 'List reviews',
       description:
-        'List reviews newest first, optionally filtered by task or phase. Use review_get for findings and gate detail.',
+        'List bounded review-row projections newest first, optionally filtered by task or phase. Rows omit oracle/spec snapshots and finding bodies; use review_get or harness://reviews/{ref} for full evidence. Deterministic keyset pagination: pass `limit` and follow `nextCursor`; `total` counts every match and `truncated` marks a shortened projection.',
       inputSchema: {
         taskId: z.string().optional(),
         phase: z.enum(REVIEW_PHASES).optional(),
-        limit: z.number().int().min(1).max(200).optional(),
+        limit: z.number().int().min(1).max(REVIEW_LIST_MAX_LIMIT).optional(),
+        cursor: z
+          .string()
+          .optional()
+          .describe('Opaque continuation cursor from a previous review_list nextCursor'),
       },
       annotations: { readOnlyHint: true },
     },
-    guard((args: ReviewListFilter) => asToolResult({ reviews: store.reviews.list(args) })),
+    guard((args: ReviewListFilter) => {
+      const page = store.reviews.listPage(args)
+      return asToolResult(
+        buildBoundedPage({
+          key: 'reviews',
+          items: page.reviews,
+          total: page.total,
+          hasMore: page.hasMore,
+          cursorOf: (review) => encodeReviewCursor(review.id),
+          maxBytes: LIST_PAGE_MAX_BYTES,
+        }),
+      )
+    }),
   )
 
   server.registerTool(
@@ -387,7 +481,7 @@ export function registerReviewTools(server: McpServer, store: HarnessStore): voi
     {
       title: 'Review gate health',
       description:
-        'Hygiene report for the review gate: open/verified/escalated reviews, open and unrefuted findings, waivers without a decision, tasks done without a verified review, reviews stale for 7+ days, round-cap hits and current-round coverage gaps — with sample refs.',
+        'Hygiene report for the review gate: open/verified/escalated reviews, open and unrefuted findings, waivers without a decision, tasks done without a verified review, reviews stale for 7+ days, round-cap hits, coverage gaps (including findings rows without recorded candidates), missing/failed/stale checks, exception decisions, the effective evidence mode and sample refs.',
       annotations: { readOnlyHint: true },
     },
     guard(() => asToolResult(store.reviews.health())),

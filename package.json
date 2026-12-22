@@ -12,6 +12,7 @@
     "dev": "tsx watch src/index.ts",
     "build": "tsc -p tsconfig.build.json",
     "start": "node dist/index.js",
+    "pretest": "pnpm build",
     "test": "vitest run",
     "test:watch": "vitest",
     "typecheck": "tsc --noEmit",
@@ -19,7 +20,9 @@
     "lint:fix": "biome check --write .",
     "skill:install": "node scripts/install-skill.mjs",
     "skill:check": "node scripts/install-skill.mjs --check",
-    "oracle:fetch": "node scripts/fetch-oracle-skill.mjs"
+    "oracle:fetch": "node scripts/fetch-oracle-skill.mjs",
+    "retrieval:eval": "node scripts/eval-retrieval.mjs",
+    "release:rehearse": "node scripts/release-rehearsal.mjs"
   },
   "pnpm": {
     "onlyBuiltDependencies": [

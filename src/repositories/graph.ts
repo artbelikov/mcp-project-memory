@@ -202,6 +202,51 @@ export class GraphRepository {
     return this.db.prepare('SELECT 1 FROM entities WHERE name = ?').get(name) !== undefined
   }
 
+  aliasComponents(): Map<string, string[]> {
+    const rows = this.db
+      .prepare(
+        `SELECT src_id, dst_id FROM links
+         WHERE rel = 'alias-of' AND src_kind = 'entity' AND dst_kind = 'entity'`,
+      )
+      .all() as unknown as { src_id: string; dst_id: string }[]
+    const adjacency = new Map<string, Set<string>>()
+    const addEdge = (left: string, right: string): void => {
+      const leftSet = adjacency.get(left) ?? new Set<string>()
+      leftSet.add(right)
+      adjacency.set(left, leftSet)
+      const rightSet = adjacency.get(right) ?? new Set<string>()
+      rightSet.add(left)
+      adjacency.set(right, rightSet)
+    }
+    for (const row of rows) addEdge(row.src_id, row.dst_id)
+    const components = new Map<string, string[]>()
+    const visited = new Set<string>()
+    for (const start of [...adjacency.keys()].sort()) {
+      if (visited.has(start)) continue
+      const queue = [start]
+      const members = new Set<string>()
+      while (queue.length > 0) {
+        const current = queue.shift() as string
+        if (visited.has(current)) continue
+        visited.add(current)
+        members.add(current)
+        for (const next of adjacency.get(current) ?? []) {
+          if (!visited.has(next)) queue.push(next)
+        }
+      }
+      const sorted = [...members].sort()
+      for (const member of sorted) components.set(member, sorted)
+    }
+    return components
+  }
+
+  aliasGroup(nameRaw: string): string[] {
+    const name = nameRaw.trim().toLowerCase()
+    if (name.length === 0) return []
+    const group = this.aliasComponents().get(name)
+    return group === undefined ? [name] : [...group]
+  }
+
   linksFor(nodeRaw: string): Link[] {
     const node = parseNodeRef(nodeRaw)
     const rows = this.db

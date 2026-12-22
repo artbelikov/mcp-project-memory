@@ -26,6 +26,20 @@
               "done",
               "cancelled"
             ]
+          },
+          "includeArchived": {
+            "description": "Include archived tasks (excluded by default from active lists)",
+            "type": "boolean"
+          },
+          "limit": {
+            "description": "Page size (default 20, max 100)",
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 100
+          },
+          "cursor": {
+            "description": "Opaque continuation cursor from a previous task_list nextCursor",
+            "type": "string"
           }
         },
         "$schema": "http://json-schema.org/draft-07/schema#"
@@ -53,6 +67,120 @@
       "annotations": {
         "readOnlyHint": true
       }
+    },
+    {
+      "name": "task_claim",
+      "title": "Claim a dependency-ready task",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "taskId": {
+            "type": "string",
+            "description": "Task id: a T-number (T0–T9999) or a lowercase slug [a-z][a-z0-9-]; max 48 characters"
+          },
+          "owner": {
+            "description": "Optional safe owner label (no absolute paths); defaults to \"owner\"",
+            "type": "string"
+          },
+          "ttlMs": {
+            "description": "Optional lease TTL in milliseconds (default 900000, max 86400000)",
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 86400000
+          }
+        },
+        "required": [
+          "taskId"
+        ],
+        "$schema": "http://json-schema.org/draft-07/schema#"
+      },
+      "annotations": null
+    },
+    {
+      "name": "task_renew",
+      "title": "Renew a task claim lease",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "taskId": {
+            "type": "string",
+            "description": "Task id: a T-number (T0–T9999) or a lowercase slug [a-z][a-z0-9-]; max 48 characters"
+          },
+          "claimToken": {
+            "description": "Owner claim token returned by task_claim/task_renew/task_reclaim; required while the task has an active lease",
+            "type": "string"
+          },
+          "token": {
+            "description": "Alias for claimToken",
+            "type": "string"
+          },
+          "ttlMs": {
+            "description": "Optional lease TTL in milliseconds (default 900000, max 86400000)",
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 86400000
+          }
+        },
+        "required": [
+          "taskId"
+        ],
+        "$schema": "http://json-schema.org/draft-07/schema#"
+      },
+      "annotations": null
+    },
+    {
+      "name": "task_release",
+      "title": "Release a task claim",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "taskId": {
+            "type": "string",
+            "description": "Task id: a T-number (T0–T9999) or a lowercase slug [a-z][a-z0-9-]; max 48 characters"
+          },
+          "claimToken": {
+            "description": "Owner claim token returned by task_claim/task_renew/task_reclaim; required while the task has an active lease",
+            "type": "string"
+          },
+          "token": {
+            "description": "Alias for claimToken",
+            "type": "string"
+          }
+        },
+        "required": [
+          "taskId"
+        ],
+        "$schema": "http://json-schema.org/draft-07/schema#"
+      },
+      "annotations": null
+    },
+    {
+      "name": "task_reclaim",
+      "title": "Reclaim an expired task lease",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "taskId": {
+            "type": "string",
+            "description": "Task id: a T-number (T0–T9999) or a lowercase slug [a-z][a-z0-9-]; max 48 characters"
+          },
+          "owner": {
+            "description": "Optional safe owner label (no absolute paths); defaults to \"owner\"",
+            "type": "string"
+          },
+          "ttlMs": {
+            "description": "Optional lease TTL in milliseconds (default 900000, max 86400000)",
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 86400000
+          }
+        },
+        "required": [
+          "taskId"
+        ],
+        "$schema": "http://json-schema.org/draft-07/schema#"
+      },
+      "annotations": null
     },
     {
       "name": "task_create",
@@ -133,6 +261,14 @@
           "diffHash": {
             "type": "string",
             "description": "Reviewed diff fingerprint used to prove the worktree matches the review; max 200 characters"
+          },
+          "claimToken": {
+            "description": "Owner claim token returned by task_claim/task_renew/task_reclaim; required while the task has an active lease",
+            "type": "string"
+          },
+          "token": {
+            "description": "Alias for claimToken",
+            "type": "string"
           }
         },
         "required": [
@@ -144,7 +280,7 @@
     },
     {
       "name": "task_delete",
-      "title": "Delete task",
+      "title": "Archive task",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -154,6 +290,14 @@
           },
           "force": {
             "type": "boolean"
+          },
+          "claimToken": {
+            "description": "Owner claim token returned by task_claim/task_renew/task_reclaim; required while the task has an active lease",
+            "type": "string"
+          },
+          "token": {
+            "description": "Alias for claimToken",
+            "type": "string"
           }
         },
         "required": [
@@ -179,6 +323,14 @@
               "type": "string",
               "description": "Task id: a T-number (T0–T9999) or a lowercase slug [a-z][a-z0-9-]; max 48 characters"
             }
+          },
+          "claimToken": {
+            "description": "Owner claim token returned by task_claim/task_renew/task_reclaim; required while the task has an active lease",
+            "type": "string"
+          },
+          "token": {
+            "description": "Alias for claimToken",
+            "type": "string"
           }
         },
         "required": [
@@ -188,6 +340,107 @@
         "$schema": "http://json-schema.org/draft-07/schema#"
       },
       "annotations": null
+    },
+    {
+      "name": "requirement_set",
+      "title": "Register a plan requirement",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "ref": {
+            "description": "Stable R-ref like R1; omit to allocate the next free requirement number",
+            "type": "string"
+          },
+          "text": {
+            "type": "string",
+            "description": "Requirement text; non-empty, max 8000 chars"
+          }
+        },
+        "required": [
+          "text"
+        ],
+        "$schema": "http://json-schema.org/draft-07/schema#"
+      },
+      "annotations": null
+    },
+    {
+      "name": "requirement_list",
+      "title": "List requirements",
+      "inputSchema": {
+        "type": "object",
+        "properties": {}
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "criteria_set",
+      "title": "Set structured task criteria",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "taskId": {
+            "type": "string",
+            "description": "Task id: a T-number (T0-T9999) or a lowercase slug [a-z][a-z0-9-]; max 48 characters"
+          },
+          "criteria": {
+            "minItems": 1,
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "ref": {
+                  "type": "string",
+                  "description": "Stable per-task criterion id like AC1"
+                },
+                "text": {
+                  "type": "string",
+                  "description": "Criterion text"
+                }
+              },
+              "required": [
+                "ref",
+                "text"
+              ]
+            }
+          },
+          "claimToken": {
+            "description": "Owner claim token; required while the task has an active claim lease",
+            "type": "string"
+          },
+          "token": {
+            "description": "Alias for claimToken",
+            "type": "string"
+          }
+        },
+        "required": [
+          "taskId",
+          "criteria"
+        ],
+        "$schema": "http://json-schema.org/draft-07/schema#"
+      },
+      "annotations": null
+    },
+    {
+      "name": "criteria_get",
+      "title": "Get task criteria",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "taskId": {
+            "type": "string",
+            "description": "Task id: a T-number (T0-T9999) or a lowercase slug [a-z][a-z0-9-]; max 48 characters"
+          }
+        },
+        "required": [
+          "taskId"
+        ],
+        "$schema": "http://json-schema.org/draft-07/schema#"
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
     },
     {
       "name": "readiness_set",
@@ -204,11 +457,18 @@
             "description": "One-line restatement of the task goal in your own words; max 500 chars"
           },
           "acceptance": {
-            "type": "string",
-            "description": "Verbatim quote of the task spec's acceptance criteria (whitespace-insensitive; at least 8 chars); max 4000 chars"
+            "description": "Legacy tasks: verbatim quote of the task spec's acceptance criteria (whitespace-insensitive; at least 8 chars); structured tasks: optional context; max 4000 chars",
+            "type": "string"
+          },
+          "criteria": {
+            "description": "Structured tasks only: selected criterion IDs like AC1 (required when the task has structured criteria); max 20 entries",
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
           },
           "serves": {
-            "description": "Refs this task implements: R<n> plan requirement, D<n> decision, F<n> fact, T<n> task; max 20 entries of 120 chars",
+            "description": "Refs this task implements: R<n> registered requirement, D<n> decision, F<n> fact, T<n> task, AC<n> this task's criterion; max 20 entries of 120 chars",
             "type": "array",
             "items": {
               "type": "string"
@@ -227,12 +487,19 @@
               "type": "string"
             },
             "description": "Exact commands that will prove the work (e.g. \"pnpm test\", \"pnpm lint\"); max 20 entries of 500 chars"
+          },
+          "claimToken": {
+            "description": "Owner claim token; required while the task has an active claim lease",
+            "type": "string"
+          },
+          "token": {
+            "description": "Alias for claimToken",
+            "type": "string"
           }
         },
         "required": [
           "taskId",
           "goal",
-          "acceptance",
           "outOfScope",
           "commands"
         ],
@@ -267,8 +534,8 @@
         "type": "object",
         "properties": {
           "session": {
-            "type": "string",
-            "description": "Short kebab-style session name; non-empty, max 80 characters"
+            "description": "Short kebab-style session name; non-empty, max 80 characters; defaults to the durable session name when sessionId is supplied",
+            "type": "string"
           },
           "outcome": {
             "type": "string",
@@ -278,13 +545,24 @@
             "description": "Optional task id this session worked on (e.g. T3)",
             "type": "string"
           },
+          "sessionId": {
+            "description": "Optional durable session id from session_start to scope this log row",
+            "type": "string"
+          },
           "date": {
             "description": "UTC day as YYYY-MM-DD; defaults to today",
+            "type": "string"
+          },
+          "claimToken": {
+            "description": "Owner claim token; required when taskId has an active claim lease",
+            "type": "string"
+          },
+          "token": {
+            "description": "Alias for claimToken",
             "type": "string"
           }
         },
         "required": [
-          "session",
           "outcome"
         ],
         "$schema": "http://json-schema.org/draft-07/schema#"
@@ -306,6 +584,13 @@
             "type": "string"
           },
           "taskId": {
+            "type": "string"
+          },
+          "sessionId": {
+            "type": "string"
+          },
+          "cursor": {
+            "description": "Opaque older-page cursor from session_log_list or harness://session-log",
             "type": "string"
           }
         },
@@ -365,10 +650,18 @@
           "taskId": {
             "type": "string"
           },
+          "includeSuperseded": {
+            "description": "Include decisions superseded by a current successor (history view)",
+            "type": "boolean"
+          },
           "limit": {
             "type": "integer",
             "minimum": 1,
             "maximum": 100
+          },
+          "cursor": {
+            "description": "Opaque continuation cursor from decision_list or harness://decisions",
+            "type": "string"
           }
         },
         "$schema": "http://json-schema.org/draft-07/schema#"
@@ -401,7 +694,86 @@
       "title": "Read handoff",
       "inputSchema": {
         "type": "object",
-        "properties": {}
+        "properties": {
+          "scope": {
+            "description": "Optional scope: global (existing default), project, task (taskId/scopeId), or worktree (safe relative label); precedence is global < project < worktree < task",
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "global",
+                  "project",
+                  "task",
+                  "worktree"
+                ]
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "kind": {
+                    "type": "string",
+                    "enum": [
+                      "global",
+                      "project",
+                      "task",
+                      "worktree"
+                    ]
+                  },
+                  "type": {
+                    "type": "string",
+                    "enum": [
+                      "global",
+                      "project",
+                      "task",
+                      "worktree"
+                    ]
+                  },
+                  "scope": {
+                    "type": "string",
+                    "enum": [
+                      "global",
+                      "project",
+                      "task",
+                      "worktree"
+                    ]
+                  },
+                  "id": {
+                    "type": "string"
+                  },
+                  "scopeId": {
+                    "type": "string"
+                  },
+                  "taskId": {
+                    "type": "string"
+                  },
+                  "worktree": {
+                    "type": "string"
+                  },
+                  "projectId": {
+                    "type": "string"
+                  }
+                }
+              }
+            ]
+          },
+          "scopeId": {
+            "description": "Safe scope id/label: task id for task scope, safe relative label for worktree/project",
+            "type": "string"
+          },
+          "taskId": {
+            "description": "Task id shorthand for task scope (also adds task precedence)",
+            "type": "string"
+          },
+          "worktree": {
+            "description": "Safe relative worktree label shorthand",
+            "type": "string"
+          },
+          "projectId": {
+            "description": "Safe project scope label",
+            "type": "string"
+          }
+        },
+        "$schema": "http://json-schema.org/draft-07/schema#"
       },
       "annotations": {
         "readOnlyHint": true
@@ -420,6 +792,97 @@
           "body": {
             "type": "string",
             "description": "Full replacement text; max 4000 characters; empty body deletes the section"
+          },
+          "scope": {
+            "description": "Optional scope: global (existing default), project, task (taskId/scopeId), or worktree (safe relative label); precedence is global < project < worktree < task",
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "global",
+                  "project",
+                  "task",
+                  "worktree"
+                ]
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "kind": {
+                    "type": "string",
+                    "enum": [
+                      "global",
+                      "project",
+                      "task",
+                      "worktree"
+                    ]
+                  },
+                  "type": {
+                    "type": "string",
+                    "enum": [
+                      "global",
+                      "project",
+                      "task",
+                      "worktree"
+                    ]
+                  },
+                  "scope": {
+                    "type": "string",
+                    "enum": [
+                      "global",
+                      "project",
+                      "task",
+                      "worktree"
+                    ]
+                  },
+                  "id": {
+                    "type": "string"
+                  },
+                  "scopeId": {
+                    "type": "string"
+                  },
+                  "taskId": {
+                    "type": "string"
+                  },
+                  "worktree": {
+                    "type": "string"
+                  },
+                  "projectId": {
+                    "type": "string"
+                  }
+                }
+              }
+            ]
+          },
+          "scopeId": {
+            "description": "Safe scope id/label: task id for task scope, safe relative label for worktree/project",
+            "type": "string"
+          },
+          "taskId": {
+            "description": "Task id shorthand for task scope (also adds task precedence)",
+            "type": "string"
+          },
+          "worktree": {
+            "description": "Safe relative worktree label shorthand",
+            "type": "string"
+          },
+          "projectId": {
+            "description": "Safe project scope label",
+            "type": "string"
+          },
+          "expectedRevision": {
+            "description": "Expected current revision of this scope+name section; zero for a new section. A mismatch fails with the current revision; omit for a serialized last-write-wins write",
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "claimToken": {
+            "description": "Owner claim token; required when writing task-scoped handoff on a claimed task",
+            "type": "string"
+          },
+          "token": {
+            "description": "Alias for claimToken",
+            "type": "string"
           }
         },
         "required": [
@@ -443,6 +906,97 @@
           "text": {
             "type": "string",
             "description": "Text to append; newline-separated from the existing body; the combined body must stay ≤4000 characters"
+          },
+          "scope": {
+            "description": "Optional scope: global (existing default), project, task (taskId/scopeId), or worktree (safe relative label); precedence is global < project < worktree < task",
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "global",
+                  "project",
+                  "task",
+                  "worktree"
+                ]
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "kind": {
+                    "type": "string",
+                    "enum": [
+                      "global",
+                      "project",
+                      "task",
+                      "worktree"
+                    ]
+                  },
+                  "type": {
+                    "type": "string",
+                    "enum": [
+                      "global",
+                      "project",
+                      "task",
+                      "worktree"
+                    ]
+                  },
+                  "scope": {
+                    "type": "string",
+                    "enum": [
+                      "global",
+                      "project",
+                      "task",
+                      "worktree"
+                    ]
+                  },
+                  "id": {
+                    "type": "string"
+                  },
+                  "scopeId": {
+                    "type": "string"
+                  },
+                  "taskId": {
+                    "type": "string"
+                  },
+                  "worktree": {
+                    "type": "string"
+                  },
+                  "projectId": {
+                    "type": "string"
+                  }
+                }
+              }
+            ]
+          },
+          "scopeId": {
+            "description": "Safe scope id/label: task id for task scope, safe relative label for worktree/project",
+            "type": "string"
+          },
+          "taskId": {
+            "description": "Task id shorthand for task scope (also adds task precedence)",
+            "type": "string"
+          },
+          "worktree": {
+            "description": "Safe relative worktree label shorthand",
+            "type": "string"
+          },
+          "projectId": {
+            "description": "Safe project scope label",
+            "type": "string"
+          },
+          "expectedRevision": {
+            "description": "Expected current revision of this scope+name section; zero for a new section. A mismatch fails with the current revision; omit for a serialized last-write-wins write",
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "claimToken": {
+            "description": "Owner claim token; required when writing task-scoped handoff on a claimed task",
+            "type": "string"
+          },
+          "token": {
+            "description": "Alias for claimToken",
+            "type": "string"
           }
         },
         "required": [
@@ -628,6 +1182,22 @@
           "validTo": {
             "type": "string"
           },
+          "subject": {
+            "description": "Conflict subject; max 200 chars (requires attribute and value)",
+            "type": "string"
+          },
+          "attribute": {
+            "description": "Conflict attribute; max 200 chars (requires subject and value)",
+            "type": "string"
+          },
+          "value": {
+            "description": "Conflict value; max 200 chars (requires subject and attribute)",
+            "type": "string"
+          },
+          "environment": {
+            "description": "Conflict environment scope; max 200 chars",
+            "type": "string"
+          },
           "links": {
             "type": "array",
             "items": {
@@ -766,6 +1336,12 @@
           "includeSuperseded": {
             "type": "boolean"
           },
+          "includeExpired": {
+            "type": "boolean"
+          },
+          "includeHistory": {
+            "type": "boolean"
+          },
           "limit": {
             "type": "integer",
             "minimum": 1,
@@ -775,6 +1351,164 @@
             "type": "integer",
             "minimum": 0,
             "maximum": 9007199254740991
+          },
+          "cursor": {
+            "description": "Opaque continuation cursor from a previous fact_search nextCursor",
+            "type": "string"
+          }
+        },
+        "$schema": "http://json-schema.org/draft-07/schema#"
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "fact_dispute",
+      "title": "Dispute a fact",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "ref": {
+            "type": "string",
+            "description": "Exact F-number of the fact (e.g. F12)"
+          },
+          "note": {
+            "type": "string",
+            "description": "Why the fact is disputed; max 200 characters"
+          },
+          "origin": {
+            "type": "string",
+            "enum": [
+              "user",
+              "agent"
+            ]
+          },
+          "targetRef": {
+            "description": "Optional conflicting fact ref",
+            "type": "string"
+          }
+        },
+        "required": [
+          "ref",
+          "note"
+        ],
+        "$schema": "http://json-schema.org/draft-07/schema#"
+      },
+      "annotations": null
+    },
+    {
+      "name": "fact_qualify",
+      "title": "Qualify a fact",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "ref": {
+            "type": "string",
+            "description": "Exact F-number of the fact (e.g. F12)"
+          },
+          "note": {
+            "type": "string",
+            "description": "Qualification or caveat; max 200 characters"
+          },
+          "origin": {
+            "type": "string",
+            "enum": [
+              "user",
+              "agent"
+            ]
+          },
+          "environment": {
+            "description": "Optional environment the qualification applies to",
+            "type": "string"
+          }
+        },
+        "required": [
+          "ref",
+          "note"
+        ],
+        "$schema": "http://json-schema.org/draft-07/schema#"
+      },
+      "annotations": null
+    },
+    {
+      "name": "fact_resolve",
+      "title": "Resolve a disputed fact",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "ref": {
+            "type": "string",
+            "description": "Exact F-number of the fact (e.g. F12)"
+          },
+          "note": {
+            "type": "string",
+            "description": "Why the dispute is resolved; max 200 characters"
+          },
+          "origin": {
+            "type": "string",
+            "enum": [
+              "user",
+              "agent"
+            ]
+          }
+        },
+        "required": [
+          "ref",
+          "note"
+        ],
+        "$schema": "http://json-schema.org/draft-07/schema#"
+      },
+      "annotations": null
+    },
+    {
+      "name": "fact_supersede",
+      "title": "Supersede a fact explicitly",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "ref": {
+            "type": "string",
+            "description": "Predecessor fact ref (F-number)"
+          },
+          "supersededBy": {
+            "type": "string",
+            "description": "Successor fact ref (F-number)"
+          },
+          "note": {
+            "description": "Optional supersession note; max 200 characters",
+            "type": "string"
+          },
+          "origin": {
+            "type": "string",
+            "enum": [
+              "user",
+              "agent"
+            ]
+          }
+        },
+        "required": [
+          "ref",
+          "supersededBy"
+        ],
+        "$schema": "http://json-schema.org/draft-07/schema#"
+      },
+      "annotations": null
+    },
+    {
+      "name": "fact_history",
+      "title": "Fact history",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "ref": {
+            "description": "Optional exact F-number to scope the history",
+            "type": "string"
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 200
           }
         },
         "$schema": "http://json-schema.org/draft-07/schema#"
@@ -882,20 +1616,20 @@
             "description": "Task id to review"
           },
           "baseRef": {
-            "description": "Base branch/ref the diff is measured from; max 200 chars",
-            "type": "string"
+            "type": "string",
+            "description": "Base branch/ref the diff is measured from; max 200 chars"
           },
           "baseSha": {
-            "description": "Base commit SHA",
-            "type": "string"
+            "type": "string",
+            "description": "Base commit SHA"
           },
           "headSha": {
-            "description": "Head commit SHA under review",
-            "type": "string"
+            "type": "string",
+            "description": "Head commit SHA under review"
           },
           "diffHash": {
-            "description": "Stable fingerprint of the reviewed diff",
-            "type": "string"
+            "type": "string",
+            "description": "Stable fingerprint of the reviewed diff"
           },
           "changedPaths": {
             "description": "Changed file paths; each max 500 chars",
@@ -914,11 +1648,17 @@
             "description": "Risk tier; derived from changedPaths when omitted",
             "type": "string",
             "enum": [
+              "trivial",
               "low",
               "medium",
               "high",
+              "critical",
               "exempt"
             ]
+          },
+          "riskJustification": {
+            "description": "Justification required to lower risk below max(derived, unknown-scope floor, same-cycle baseline) with fully known scope; max 2000 chars",
+            "type": "string"
           },
           "oracle": {
             "description": "Quoted acceptance criteria/invariants read before the code; max 20000 chars",
@@ -928,9 +1668,24 @@
             "description": "Reviewer identity: subagent id, model, or session label",
             "type": "string"
           },
+          "reviewers": {
+            "description": "Additional independent reviewer identities; critical risk requires two distinct reviewers",
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
           "freshContext": {
-            "description": "True when the reviewer has no conversation history; required for medium/high risk",
+            "description": "True when the reviewer has no conversation history; required for medium/high/critical risk and the verification-only pass",
             "type": "boolean"
+          },
+          "claimToken": {
+            "description": "Owner claim token; required while the task has an active claim lease",
+            "type": "string"
+          },
+          "token": {
+            "description": "Alias for claimToken",
+            "type": "string"
           }
         },
         "required": [
@@ -1028,6 +1783,14 @@
                 "evidence"
               ]
             }
+          },
+          "claimToken": {
+            "description": "Owner claim token; required while the task has an active claim lease",
+            "type": "string"
+          },
+          "token": {
+            "description": "Alias for claimToken",
+            "type": "string"
           }
         },
         "required": [
@@ -1111,6 +1874,14 @@
                 "evidence"
               ]
             }
+          },
+          "claimToken": {
+            "description": "Owner claim token; required while the task has an active claim lease",
+            "type": "string"
+          },
+          "token": {
+            "description": "Alias for claimToken",
+            "type": "string"
           }
         },
         "required": [
@@ -1181,6 +1952,14 @@
                 "reason"
               ]
             }
+          },
+          "claimToken": {
+            "description": "Owner claim token; required while the task has an active claim lease",
+            "type": "string"
+          },
+          "token": {
+            "description": "Alias for claimToken",
+            "type": "string"
           }
         },
         "required": [
@@ -1228,6 +2007,14 @@
                 "outputExcerpt": {
                   "description": "Short tail of the output; max 4000 chars",
                   "type": "string"
+                },
+                "headSha": {
+                  "type": "string",
+                  "description": "Head commit this check ran at; defaults to the review head"
+                },
+                "diffHash": {
+                  "type": "string",
+                  "description": "Diff fingerprint this check ran against; defaults to the review diff"
                 }
               },
               "required": [
@@ -1236,6 +2023,14 @@
                 "exitCode"
               ]
             }
+          },
+          "claimToken": {
+            "description": "Owner claim token; required while the task has an active claim lease",
+            "type": "string"
+          },
+          "token": {
+            "description": "Alias for claimToken",
+            "type": "string"
           }
         },
         "required": [
@@ -1298,11 +2093,79 @@
                 "evidence"
               ]
             }
+          },
+          "claimToken": {
+            "description": "Owner claim token; required while the task has an active claim lease",
+            "type": "string"
+          },
+          "token": {
+            "description": "Alias for claimToken",
+            "type": "string"
           }
         },
         "required": [
           "ref",
           "coverage"
+        ],
+        "$schema": "http://json-schema.org/draft-07/schema#"
+      },
+      "annotations": null
+    },
+    {
+      "name": "review_verify_criteria",
+      "title": "Verify task criteria in a review",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "ref": {
+            "type": "string",
+            "description": "Review ref like CR1"
+          },
+          "criteria": {
+            "minItems": 1,
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "criterionRef": {
+                  "type": "string",
+                  "description": "Task criterion id like AC1"
+                },
+                "status": {
+                  "type": "string",
+                  "enum": [
+                    "verified",
+                    "unverified"
+                  ]
+                },
+                "evidence": {
+                  "type": "string",
+                  "description": "Proof or reason; max 4000 chars"
+                },
+                "decisionRef": {
+                  "description": "D-number authorizing an unverified criterion exception",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "criterionRef",
+                "status",
+                "evidence"
+              ]
+            }
+          },
+          "claimToken": {
+            "description": "Owner claim token; required while the task has an active claim lease",
+            "type": "string"
+          },
+          "token": {
+            "description": "Alias for claimToken",
+            "type": "string"
+          }
+        },
+        "required": [
+          "ref",
+          "criteria"
         ],
         "$schema": "http://json-schema.org/draft-07/schema#"
       },
@@ -1326,12 +2189,12 @@
             ]
           },
           "headSha": {
-            "description": "Final reviewed commit SHA; max 200 chars",
-            "type": "string"
+            "type": "string",
+            "description": "Final reviewed commit SHA; max 200 chars"
           },
           "diffHash": {
-            "description": "Final reviewed diff fingerprint",
-            "type": "string"
+            "type": "string",
+            "description": "Final reviewed diff fingerprint"
           },
           "summary": {
             "description": "Verdict summary, required for exempt/escalated; max 4000 chars",
@@ -1339,6 +2202,14 @@
           },
           "decisionRef": {
             "description": "Decision that authorizes closing an escalated review as exempt",
+            "type": "string"
+          },
+          "claimToken": {
+            "description": "Owner claim token; required while the task has an active claim lease",
+            "type": "string"
+          },
+          "token": {
+            "description": "Alias for claimToken",
             "type": "string"
           }
         },
@@ -1394,6 +2265,10 @@
             "type": "integer",
             "minimum": 1,
             "maximum": 200
+          },
+          "cursor": {
+            "description": "Opaque continuation cursor from a previous review_list nextCursor",
+            "type": "string"
           }
         },
         "$schema": "http://json-schema.org/draft-07/schema#"
@@ -1445,7 +2320,39 @@
               "exportedAt": {
                 "type": "string"
               },
+              "project": {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "string",
+                    "description": "Durable UUID identifying the source project store"
+                  },
+                  "name": {
+                    "type": "string",
+                    "description": "Project name stored with the identity"
+                  },
+                  "createdAt": {
+                    "type": "string",
+                    "description": "ISO timestamp when the project identity was assigned"
+                  }
+                },
+                "required": [
+                  "id",
+                  "name",
+                  "createdAt"
+                ]
+              },
               "tasks": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "propertyNames": {
+                    "type": "string"
+                  },
+                  "additionalProperties": {}
+                }
+              },
+              "task_claims": {
                 "type": "array",
                 "items": {
                   "type": "object",
@@ -1465,7 +2372,117 @@
                   "additionalProperties": {}
                 }
               },
+              "task_dep_history": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "propertyNames": {
+                    "type": "string"
+                  },
+                  "additionalProperties": {}
+                }
+              },
+              "task_tombstones": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "propertyNames": {
+                    "type": "string"
+                  },
+                  "additionalProperties": {}
+                }
+              },
+              "task_allocator": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "propertyNames": {
+                    "type": "string"
+                  },
+                  "additionalProperties": {}
+                }
+              },
+              "task_id_anomalies": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "propertyNames": {
+                    "type": "string"
+                  },
+                  "additionalProperties": {}
+                }
+              },
               "readiness_checks": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "propertyNames": {
+                    "type": "string"
+                  },
+                  "additionalProperties": {}
+                }
+              },
+              "readiness_requirement_snapshots": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "propertyNames": {
+                    "type": "string"
+                  },
+                  "additionalProperties": {}
+                }
+              },
+              "requirements": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "propertyNames": {
+                    "type": "string"
+                  },
+                  "additionalProperties": {}
+                }
+              },
+              "task_criteria": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "propertyNames": {
+                    "type": "string"
+                  },
+                  "additionalProperties": {}
+                }
+              },
+              "sessions": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "propertyNames": {
+                    "type": "string"
+                  },
+                  "additionalProperties": {}
+                }
+              },
+              "session_checkpoints": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "propertyNames": {
+                    "type": "string"
+                  },
+                  "additionalProperties": {}
+                }
+              },
+              "session_refs": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "propertyNames": {
+                    "type": "string"
+                  },
+                  "additionalProperties": {}
+                }
+              },
+              "session_close_requests": {
                 "type": "array",
                 "items": {
                   "type": "object",
@@ -1526,6 +2543,16 @@
                 }
               },
               "fact_confirmations": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "propertyNames": {
+                    "type": "string"
+                  },
+                  "additionalProperties": {}
+                }
+              },
+              "fact_events": {
                 "type": "array",
                 "items": {
                   "type": "object",
@@ -1604,40 +2631,1349 @@
                   },
                   "additionalProperties": {}
                 }
+              },
+              "review_criteria": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "propertyNames": {
+                    "type": "string"
+                  },
+                  "additionalProperties": {}
+                }
               }
             },
             "required": [
               "format",
               "schemaVersion",
+              "project",
               "tasks",
+              "task_claims",
               "task_deps",
+              "task_dep_history",
+              "task_tombstones",
+              "task_allocator",
+              "task_id_anomalies",
               "readiness_checks",
+              "readiness_requirement_snapshots",
+              "requirements",
+              "task_criteria",
+              "sessions",
+              "session_checkpoints",
+              "session_refs",
+              "session_close_requests",
               "decisions",
               "session_log",
               "handoff_sections",
               "plan_sections",
               "facts",
               "fact_confirmations",
+              "fact_events",
               "entities",
               "links",
               "reviews",
               "review_findings",
               "review_refutations",
               "review_checks",
-              "review_coverage"
+              "review_coverage",
+              "review_criteria"
             ]
           },
           "mode": {
             "type": "string",
             "enum": [
               "replace",
-              "merge"
+              "merge",
+              "preview"
             ]
+          },
+          "confirmProjectId": {
+            "description": "Explicit confirmation for replace into a non-empty store with a different project identity: pass the dump project.id",
+            "type": "string"
           }
         },
         "required": [
           "data",
           "mode"
+        ],
+        "$schema": "http://json-schema.org/draft-07/schema#"
+      },
+      "annotations": null
+    },
+    {
+      "name": "project_doctor",
+      "title": "Project doctor",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "dump": {
+            "description": "Optional harness_export payload to validate for compatibility without writing"
+          },
+          "metadata": {
+            "description": "Optional client-supplied drift metadata (safe labels, files, versions, capabilities, tasks/reviews); compared without filesystem access or edits"
+          },
+          "workspace": {
+            "type": "string"
+          },
+          "branch": {
+            "type": "string"
+          },
+          "head": {
+            "type": "string"
+          },
+          "worktree": {
+            "type": "string"
+          },
+          "files": {},
+          "missingFiles": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "versions": {
+            "type": "object",
+            "propertyNames": {
+              "type": "string"
+            },
+            "additionalProperties": {
+              "type": "string"
+            }
+          },
+          "capabilities": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "taskRefs": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "reviewRefs": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "tasks": {
+            "type": "array",
+            "items": {}
+          },
+          "reviews": {
+            "type": "array",
+            "items": {}
+          },
+          "current": {},
+          "restart": {},
+          "restartExpected": {},
+          "expectedRestart": {},
+          "restartAdvice": {},
+          "handoffRestart": {}
+        },
+        "$schema": "http://json-schema.org/draft-07/schema#"
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "context_for_task",
+      "title": "Bounded task context",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "taskId": {
+            "type": "string",
+            "description": "Task id to assemble context for"
+          },
+          "budget": {
+            "description": "Maximum serialized UTF-8 JSON bytes (default 12000)",
+            "type": "integer",
+            "minimum": 256,
+            "maximum": 200000
+          }
+        },
+        "required": [
+          "taskId"
+        ],
+        "$schema": "http://json-schema.org/draft-07/schema#"
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "session_start",
+      "title": "Start durable session",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "sessionId": {
+            "type": "string",
+            "description": "Durable session id (letters, digits, dot, underscore, dash; max 64 characters)"
+          },
+          "id": {
+            "type": "string",
+            "description": "Durable session id (letters, digits, dot, underscore, dash; max 64 characters)"
+          },
+          "name": {
+            "description": "Short session name; defaults to the session id",
+            "type": "string"
+          },
+          "taskId": {
+            "description": "Optional task id this session works on (e.g. T23)",
+            "type": "string"
+          },
+          "claimToken": {
+            "description": "Owner claim token; required when binding to a task with an active claim lease",
+            "type": "string"
+          },
+          "token": {
+            "description": "Alias for claimToken",
+            "type": "string"
+          },
+          "workspace": {
+            "description": "Workspace label; Optional safe relative label (no absolute paths, traversal, drive letters or URLs)",
+            "type": "string"
+          },
+          "branch": {
+            "description": "Branch label; Optional safe relative label (no absolute paths, traversal, drive letters or URLs)",
+            "type": "string"
+          },
+          "head": {
+            "description": "Head/revision label; Optional safe relative label (no absolute paths, traversal, drive letters or URLs)",
+            "type": "string"
+          },
+          "worktree": {
+            "description": "Worktree label; Optional safe relative label (no absolute paths, traversal, drive letters or URLs)",
+            "type": "string"
+          },
+          "metadata": {
+            "description": "Client-supplied versions, capabilities and file metadata (safe relative labels)",
+            "type": "object",
+            "properties": {
+              "versions": {
+                "type": "object",
+                "propertyNames": {
+                  "type": "string"
+                },
+                "additionalProperties": {
+                  "type": "string"
+                }
+              },
+              "capabilities": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "files": {
+                "anyOf": [
+                  {
+                    "type": "array",
+                    "items": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "description": "Relative file path label treated as present"
+                        },
+                        {
+                          "type": "object",
+                          "properties": {
+                            "path": {
+                              "type": "string"
+                            },
+                            "file": {
+                              "type": "string"
+                            },
+                            "exists": {
+                              "type": [
+                                "boolean",
+                                "null"
+                              ]
+                            },
+                            "present": {
+                              "type": [
+                                "boolean",
+                                "null"
+                              ]
+                            },
+                            "missing": {
+                              "type": [
+                                "boolean",
+                                "null"
+                              ]
+                            },
+                            "status": {
+                              "type": "string"
+                            }
+                          }
+                        }
+                      ]
+                    }
+                  },
+                  {
+                    "type": "object",
+                    "propertyNames": {
+                      "type": "string"
+                    },
+                    "additionalProperties": {}
+                  }
+                ]
+              }
+            }
+          },
+          "versions": {
+            "description": "Client-supplied version map",
+            "type": "object",
+            "propertyNames": {
+              "type": "string"
+            },
+            "additionalProperties": {
+              "type": "string"
+            }
+          },
+          "capabilities": {
+            "description": "Client-supplied capability list",
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "files": {
+            "description": "Client-supplied file metadata",
+            "anyOf": [
+              {
+                "type": "array",
+                "items": {
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "description": "Relative file path label treated as present"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "path": {
+                          "type": "string"
+                        },
+                        "file": {
+                          "type": "string"
+                        },
+                        "exists": {
+                          "type": [
+                            "boolean",
+                            "null"
+                          ]
+                        },
+                        "present": {
+                          "type": [
+                            "boolean",
+                            "null"
+                          ]
+                        },
+                        "missing": {
+                          "type": [
+                            "boolean",
+                            "null"
+                          ]
+                        },
+                        "status": {
+                          "type": "string"
+                        }
+                      }
+                    }
+                  ]
+                }
+              },
+              {
+                "type": "object",
+                "propertyNames": {
+                  "type": "string"
+                },
+                "additionalProperties": {}
+              }
+            ]
+          }
+        },
+        "$schema": "http://json-schema.org/draft-07/schema#"
+      },
+      "annotations": null
+    },
+    {
+      "name": "session_checkpoint",
+      "title": "Record session checkpoint",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "sessionId": {
+            "type": "string",
+            "description": "Durable session id (letters, digits, dot, underscore, dash; max 64 characters)"
+          },
+          "progress": {
+            "description": "One bounded progress note",
+            "type": "string"
+          },
+          "note": {
+            "description": "Alias for progress",
+            "type": "string"
+          },
+          "summary": {
+            "description": "Alias for progress",
+            "type": "string"
+          },
+          "claimToken": {
+            "description": "Owner claim token; required when the session task has an active claim lease",
+            "type": "string"
+          },
+          "token": {
+            "description": "Alias for claimToken",
+            "type": "string"
+          },
+          "workspace": {
+            "description": "Workspace label; Optional safe relative label (no absolute paths, traversal, drive letters or URLs)",
+            "type": "string"
+          },
+          "branch": {
+            "description": "Branch label; Optional safe relative label (no absolute paths, traversal, drive letters or URLs)",
+            "type": "string"
+          },
+          "head": {
+            "description": "Head/revision label; Optional safe relative label (no absolute paths, traversal, drive letters or URLs)",
+            "type": "string"
+          },
+          "worktree": {
+            "description": "Worktree label; Optional safe relative label (no absolute paths, traversal, drive letters or URLs)",
+            "type": "string"
+          },
+          "metadata": {
+            "description": "Client-supplied versions, capabilities and file metadata (safe relative labels)",
+            "type": "object",
+            "properties": {
+              "versions": {
+                "type": "object",
+                "propertyNames": {
+                  "type": "string"
+                },
+                "additionalProperties": {
+                  "type": "string"
+                }
+              },
+              "capabilities": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "files": {
+                "anyOf": [
+                  {
+                    "type": "array",
+                    "items": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "description": "Relative file path label treated as present"
+                        },
+                        {
+                          "type": "object",
+                          "properties": {
+                            "path": {
+                              "type": "string"
+                            },
+                            "file": {
+                              "type": "string"
+                            },
+                            "exists": {
+                              "type": [
+                                "boolean",
+                                "null"
+                              ]
+                            },
+                            "present": {
+                              "type": [
+                                "boolean",
+                                "null"
+                              ]
+                            },
+                            "missing": {
+                              "type": [
+                                "boolean",
+                                "null"
+                              ]
+                            },
+                            "status": {
+                              "type": "string"
+                            }
+                          }
+                        }
+                      ]
+                    }
+                  },
+                  {
+                    "type": "object",
+                    "propertyNames": {
+                      "type": "string"
+                    },
+                    "additionalProperties": {}
+                  }
+                ]
+              }
+            }
+          },
+          "versions": {
+            "description": "Client-supplied version map",
+            "type": "object",
+            "propertyNames": {
+              "type": "string"
+            },
+            "additionalProperties": {
+              "type": "string"
+            }
+          },
+          "capabilities": {
+            "description": "Client-supplied capability list",
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "files": {
+            "description": "Client-supplied file metadata",
+            "anyOf": [
+              {
+                "type": "array",
+                "items": {
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "description": "Relative file path label treated as present"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "path": {
+                          "type": "string"
+                        },
+                        "file": {
+                          "type": "string"
+                        },
+                        "exists": {
+                          "type": [
+                            "boolean",
+                            "null"
+                          ]
+                        },
+                        "present": {
+                          "type": [
+                            "boolean",
+                            "null"
+                          ]
+                        },
+                        "missing": {
+                          "type": [
+                            "boolean",
+                            "null"
+                          ]
+                        },
+                        "status": {
+                          "type": "string"
+                        }
+                      }
+                    }
+                  ]
+                }
+              },
+              {
+                "type": "object",
+                "propertyNames": {
+                  "type": "string"
+                },
+                "additionalProperties": {}
+              }
+            ]
+          }
+        },
+        "required": [
+          "sessionId"
+        ],
+        "$schema": "http://json-schema.org/draft-07/schema#"
+      },
+      "annotations": null
+    },
+    {
+      "name": "session_get",
+      "title": "Get session",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "sessionId": {
+            "type": "string",
+            "description": "Durable session id (letters, digits, dot, underscore, dash; max 64 characters)"
+          }
+        },
+        "required": [
+          "sessionId"
+        ],
+        "$schema": "http://json-schema.org/draft-07/schema#"
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "session_list",
+      "title": "List sessions",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "taskId": {
+            "type": "string"
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "active",
+              "interrupted",
+              "closed",
+              "open"
+            ]
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 100
+          },
+          "cursor": {
+            "type": "string"
+          }
+        },
+        "$schema": "http://json-schema.org/draft-07/schema#"
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "session_resume",
+      "title": "Resume work in one call",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "sessionId": {
+            "type": "string",
+            "description": "Durable session id (letters, digits, dot, underscore, dash; max 64 characters)"
+          },
+          "budget": {
+            "description": "Maximum serialized UTF-8 JSON bytes (default 6000)",
+            "type": "integer",
+            "minimum": 512,
+            "maximum": 20000
+          },
+          "workspace": {
+            "description": "Workspace label; Optional safe relative label (no absolute paths, traversal, drive letters or URLs)",
+            "type": "string"
+          },
+          "branch": {
+            "description": "Branch label; Optional safe relative label (no absolute paths, traversal, drive letters or URLs)",
+            "type": "string"
+          },
+          "head": {
+            "description": "Head/revision label; Optional safe relative label (no absolute paths, traversal, drive letters or URLs)",
+            "type": "string"
+          },
+          "worktree": {
+            "description": "Worktree label; Optional safe relative label (no absolute paths, traversal, drive letters or URLs)",
+            "type": "string"
+          },
+          "metadata": {
+            "description": "Client-supplied drift metadata (safe labels, files, versions, capabilities, tasks, reviews)",
+            "type": "object",
+            "properties": {
+              "workspace": {
+                "type": "string"
+              },
+              "branch": {
+                "type": "string"
+              },
+              "head": {
+                "type": "string"
+              },
+              "worktree": {
+                "type": "string"
+              },
+              "versions": {
+                "type": "object",
+                "propertyNames": {
+                  "type": "string"
+                },
+                "additionalProperties": {
+                  "type": "string"
+                }
+              },
+              "capabilities": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "files": {
+                "anyOf": [
+                  {
+                    "type": "array",
+                    "items": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "description": "Relative file path label treated as present"
+                        },
+                        {
+                          "type": "object",
+                          "properties": {
+                            "path": {
+                              "type": "string"
+                            },
+                            "file": {
+                              "type": "string"
+                            },
+                            "exists": {
+                              "type": [
+                                "boolean",
+                                "null"
+                              ]
+                            },
+                            "present": {
+                              "type": [
+                                "boolean",
+                                "null"
+                              ]
+                            },
+                            "missing": {
+                              "type": [
+                                "boolean",
+                                "null"
+                              ]
+                            },
+                            "status": {
+                              "type": "string"
+                            }
+                          }
+                        }
+                      ]
+                    }
+                  },
+                  {
+                    "type": "object",
+                    "propertyNames": {
+                      "type": "string"
+                    },
+                    "additionalProperties": {}
+                  }
+                ]
+              },
+              "missingFiles": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "tasks": {
+                "type": "array",
+                "items": {}
+              },
+              "reviews": {
+                "type": "array",
+                "items": {}
+              },
+              "taskRefs": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "reviewRefs": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "current": {},
+              "restart": {},
+              "restartExpected": {},
+              "expectedRestart": {},
+              "restartAdvice": {},
+              "restart_advice": {},
+              "handoffRestart": {}
+            }
+          },
+          "versions": {
+            "description": "Client-supplied version map",
+            "type": "object",
+            "propertyNames": {
+              "type": "string"
+            },
+            "additionalProperties": {
+              "type": "string"
+            }
+          },
+          "capabilities": {
+            "description": "Client-supplied capability list",
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "files": {
+            "description": "Client-supplied file metadata",
+            "anyOf": [
+              {
+                "type": "array",
+                "items": {
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "description": "Relative file path label treated as present"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "path": {
+                          "type": "string"
+                        },
+                        "file": {
+                          "type": "string"
+                        },
+                        "exists": {
+                          "type": [
+                            "boolean",
+                            "null"
+                          ]
+                        },
+                        "present": {
+                          "type": [
+                            "boolean",
+                            "null"
+                          ]
+                        },
+                        "missing": {
+                          "type": [
+                            "boolean",
+                            "null"
+                          ]
+                        },
+                        "status": {
+                          "type": "string"
+                        }
+                      }
+                    }
+                  ]
+                }
+              },
+              {
+                "type": "object",
+                "propertyNames": {
+                  "type": "string"
+                },
+                "additionalProperties": {}
+              }
+            ]
+          },
+          "missingFiles": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "taskRefs": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "reviewRefs": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "tasks": {
+            "type": "array",
+            "items": {}
+          },
+          "reviews": {
+            "type": "array",
+            "items": {}
+          },
+          "taskMetadata": {
+            "type": "array",
+            "items": {}
+          },
+          "reviewMetadata": {
+            "type": "array",
+            "items": {}
+          },
+          "fileMetadata": {},
+          "versionMetadata": {
+            "type": "object",
+            "propertyNames": {
+              "type": "string"
+            },
+            "additionalProperties": {
+              "type": "string"
+            }
+          },
+          "capabilityMetadata": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "current": {},
+          "restart": {},
+          "restartExpected": {},
+          "expectedRestart": {},
+          "restartAdvice": {},
+          "handoffRestart": {}
+        },
+        "$schema": "http://json-schema.org/draft-07/schema#"
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "session_close",
+      "title": "Close session atomically",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "sessionId": {
+            "type": "string",
+            "description": "Durable session id (letters, digits, dot, underscore, dash; max 64 characters)"
+          },
+          "idempotencyKey": {
+            "type": "string",
+            "description": "Caller-supplied idempotency key; identical payload replays return the same result"
+          },
+          "outcome": {
+            "type": "string",
+            "description": "One condensed outcome line; max 300 characters"
+          },
+          "handoffChanges": {
+            "anyOf": [
+              {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "name": {
+                      "type": "string",
+                      "description": "Handoff section key (max 48 chars)"
+                    },
+                    "body": {
+                      "description": "Replacement or appended text; max 4000 chars",
+                      "type": "string"
+                    },
+                    "text": {
+                      "description": "Alias for body on append",
+                      "type": "string"
+                    },
+                    "mode": {
+                      "description": "set (default) replaces; append adds a line",
+                      "type": "string",
+                      "enum": [
+                        "set",
+                        "append"
+                      ]
+                    },
+                    "scope": {
+                      "description": "Optional handoff scope (global default; project/task/worktree safe labels)",
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "enum": [
+                            "global",
+                            "project",
+                            "task",
+                            "worktree"
+                          ]
+                        },
+                        {
+                          "type": "object",
+                          "propertyNames": {
+                            "type": "string"
+                          },
+                          "additionalProperties": {}
+                        }
+                      ]
+                    },
+                    "scopeId": {
+                      "description": "Safe scope label/id (task id for task scope, worktree label)",
+                      "type": "string"
+                    },
+                    "taskId": {
+                      "description": "Task scope id shorthand",
+                      "type": "string"
+                    },
+                    "worktree": {
+                      "description": "Worktree scope safe label shorthand",
+                      "type": "string"
+                    },
+                    "projectId": {
+                      "description": "Project scope safe label",
+                      "type": "string"
+                    },
+                    "expectedRevision": {
+                      "description": "Expected current section revision; conflict when concurrent updates share it",
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 9007199254740991
+                    },
+                    "claimToken": {
+                      "description": "Owner claim token; required when writing task-scoped handoff on a claimed task",
+                      "type": "string"
+                    },
+                    "token": {
+                      "description": "Alias for claimToken",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "name"
+                  ]
+                }
+              },
+              {
+                "type": "object",
+                "propertyNames": {
+                  "type": "string"
+                },
+                "additionalProperties": {}
+              }
+            ]
+          },
+          "handoff": {
+            "anyOf": [
+              {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "name": {
+                      "type": "string",
+                      "description": "Handoff section key (max 48 chars)"
+                    },
+                    "body": {
+                      "description": "Replacement or appended text; max 4000 chars",
+                      "type": "string"
+                    },
+                    "text": {
+                      "description": "Alias for body on append",
+                      "type": "string"
+                    },
+                    "mode": {
+                      "description": "set (default) replaces; append adds a line",
+                      "type": "string",
+                      "enum": [
+                        "set",
+                        "append"
+                      ]
+                    },
+                    "scope": {
+                      "description": "Optional handoff scope (global default; project/task/worktree safe labels)",
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "enum": [
+                            "global",
+                            "project",
+                            "task",
+                            "worktree"
+                          ]
+                        },
+                        {
+                          "type": "object",
+                          "propertyNames": {
+                            "type": "string"
+                          },
+                          "additionalProperties": {}
+                        }
+                      ]
+                    },
+                    "scopeId": {
+                      "description": "Safe scope label/id (task id for task scope, worktree label)",
+                      "type": "string"
+                    },
+                    "taskId": {
+                      "description": "Task scope id shorthand",
+                      "type": "string"
+                    },
+                    "worktree": {
+                      "description": "Worktree scope safe label shorthand",
+                      "type": "string"
+                    },
+                    "projectId": {
+                      "description": "Project scope safe label",
+                      "type": "string"
+                    },
+                    "expectedRevision": {
+                      "description": "Expected current section revision; conflict when concurrent updates share it",
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 9007199254740991
+                    },
+                    "claimToken": {
+                      "description": "Owner claim token; required when writing task-scoped handoff on a claimed task",
+                      "type": "string"
+                    },
+                    "token": {
+                      "description": "Alias for claimToken",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "name"
+                  ]
+                }
+              },
+              {
+                "type": "object",
+                "propertyNames": {
+                  "type": "string"
+                },
+                "additionalProperties": {}
+              }
+            ]
+          },
+          "refs": {
+            "description": "Evidence refs to validate and persist",
+            "type": "array",
+            "items": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "ref": {
+                      "type": "string"
+                    },
+                    "kind": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "ref"
+                  ]
+                }
+              ]
+            }
+          },
+          "evidenceRefs": {
+            "description": "Alias for refs",
+            "type": "array",
+            "items": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "ref": {
+                      "type": "string"
+                    },
+                    "kind": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "ref"
+                  ]
+                }
+              ]
+            }
+          },
+          "evidence": {
+            "description": "Alias for refs",
+            "type": "array",
+            "items": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "ref": {
+                      "type": "string"
+                    },
+                    "kind": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "ref"
+                  ]
+                }
+              ]
+            }
+          },
+          "taskTransition": {
+            "type": "object",
+            "properties": {
+              "taskId": {
+                "type": "string"
+              },
+              "id": {
+                "type": "string"
+              },
+              "status": {
+                "type": "string",
+                "enum": [
+                  "todo",
+                  "in-progress",
+                  "blocked",
+                  "done",
+                  "cancelled"
+                ]
+              },
+              "blockedReason": {
+                "type": "string"
+              },
+              "headSha": {
+                "type": "string"
+              },
+              "diffHash": {
+                "type": "string"
+              },
+              "claimToken": {
+                "description": "Owner claim token; required while the transition target task has an active lease",
+                "type": "string"
+              },
+              "token": {
+                "description": "Alias for claimToken",
+                "type": "string"
+              }
+            }
+          },
+          "task": {
+            "description": "Alias for taskTransition",
+            "type": "object",
+            "properties": {
+              "taskId": {
+                "type": "string"
+              },
+              "id": {
+                "type": "string"
+              },
+              "status": {
+                "type": "string",
+                "enum": [
+                  "todo",
+                  "in-progress",
+                  "blocked",
+                  "done",
+                  "cancelled"
+                ]
+              },
+              "blockedReason": {
+                "type": "string"
+              },
+              "headSha": {
+                "type": "string"
+              },
+              "diffHash": {
+                "type": "string"
+              },
+              "claimToken": {
+                "description": "Owner claim token; required while the transition target task has an active lease",
+                "type": "string"
+              },
+              "token": {
+                "description": "Alias for claimToken",
+                "type": "string"
+              }
+            }
+          },
+          "transition": {
+            "description": "Alias for taskTransition",
+            "type": "object",
+            "properties": {
+              "taskId": {
+                "type": "string"
+              },
+              "id": {
+                "type": "string"
+              },
+              "status": {
+                "type": "string",
+                "enum": [
+                  "todo",
+                  "in-progress",
+                  "blocked",
+                  "done",
+                  "cancelled"
+                ]
+              },
+              "blockedReason": {
+                "type": "string"
+              },
+              "headSha": {
+                "type": "string"
+              },
+              "diffHash": {
+                "type": "string"
+              },
+              "claimToken": {
+                "description": "Owner claim token; required while the transition target task has an active lease",
+                "type": "string"
+              },
+              "token": {
+                "description": "Alias for claimToken",
+                "type": "string"
+              }
+            }
+          },
+          "taskId": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "todo",
+              "in-progress",
+              "blocked",
+              "done",
+              "cancelled"
+            ]
+          },
+          "blockedReason": {
+            "type": "string"
+          },
+          "headSha": {
+            "type": "string"
+          },
+          "diffHash": {
+            "type": "string"
+          },
+          "claimToken": {
+            "description": "Owner claim token; required when the session/task or task-scoped handoff is protected by an active lease",
+            "type": "string"
+          },
+          "token": {
+            "description": "Alias for claimToken",
+            "type": "string"
+          }
+        },
+        "required": [
+          "sessionId",
+          "idempotencyKey",
+          "outcome"
         ],
         "$schema": "http://json-schema.org/draft-07/schema#"
       },
@@ -1650,8 +3986,20 @@
       "name": "overview"
     },
     {
+      "uri": "harness://doctor",
+      "name": "doctor"
+    },
+    {
       "uri": "harness://tasks",
       "name": "tasks"
+    },
+    {
+      "uri": "harness://resume",
+      "name": "resume"
+    },
+    {
+      "uri": "harness://sessions",
+      "name": "sessions"
     },
     {
       "uri": "harness://handoff",
@@ -1660,6 +4008,10 @@
     {
       "uri": "harness://decisions",
       "name": "decisions"
+    },
+    {
+      "uri": "harness://decisions/history",
+      "name": "decisions-history"
     },
     {
       "uri": "harness://facts",
@@ -1682,6 +4034,10 @@
     {
       "uriTemplate": "harness://tasks/{id}",
       "name": "task"
+    },
+    {
+      "uriTemplate": "harness://sessions/{id}",
+      "name": "session"
     },
     {
       "uriTemplate": "harness://facts/{ref}",

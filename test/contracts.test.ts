@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import { PROFILE_NAMES } from '../src/profiles.js'
 import { createTestHarness } from './support.js'
 
 describe('protocol contract', () => {
@@ -39,5 +40,31 @@ describe('protocol contract', () => {
     } finally {
       await harness.dispose()
     }
+  })
+
+  it('matches the recorded profile capability surface', async () => {
+    const profiles: Record<string, unknown> = {}
+    for (const profile of PROFILE_NAMES) {
+      const harness = await createTestHarness({ profile })
+      try {
+        const tools = await harness.client.listTools()
+        const resources = await harness.client.listResources()
+        const templates = await harness.client.listResourceTemplates()
+        const prompts = await harness.client.listPrompts()
+        profiles[profile] = {
+          tools: tools.tools.map((tool) => tool.name).sort(),
+          resources: resources.resources.map((resource) => resource.uri).sort(),
+          resourceTemplates: templates.resourceTemplates
+            .map((template) => template.uriTemplate)
+            .sort(),
+          prompts: prompts.prompts.map((prompt) => prompt.name).sort(),
+        }
+      } finally {
+        await harness.dispose()
+      }
+    }
+    await expect(`${JSON.stringify(profiles, null, 2)}\n`).toMatchFileSnapshot(
+      './contracts/profiles.json',
+    )
   })
 })

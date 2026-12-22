@@ -11,6 +11,8 @@ export type HarnessErrorCode =
   | 'review-phase'
   | 'review-lens-missing'
   | 'review-checks'
+  | 'review-criteria'
+  | 'review-policy'
   | 'review-unrefuted'
   | 'readiness-required'
   | 'readiness-stale'

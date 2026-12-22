@@ -27,7 +27,7 @@
       }
     },
     {
-      "includes": ["test/contracts/harness-surface.json"],
+      "includes": ["test/contracts/*.json"],
       "formatter": {
         "enabled": false
       }
