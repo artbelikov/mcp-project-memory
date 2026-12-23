@@ -27,6 +27,14 @@ jobs:
         run: pnpm lint
       - name: Typecheck
         run: pnpm typecheck
+      - name: UI Lint
+        run: pnpm --filter project-memory-ui lint
+      - name: UI Typecheck
+        run: pnpm --filter project-memory-ui typecheck
+      - name: UI Test
+        run: pnpm --filter project-memory-ui test
+      - name: UI Build
+        run: pnpm ui:build
       - name: Build
         run: pnpm build
       - name: Test

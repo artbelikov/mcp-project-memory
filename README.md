@@ -29,11 +29,7 @@ Add `project-memory` to your client's MCP configuration. This example uses the `
   "mcpServers": {
     "project-memory": {
       "command": "docker",
-      "args": [
-        "run", "-i", "--rm",
-        "-v", "mcp-project-memory-my-app:/data",
-        "mcp-project-memory"
-      ]
+      "args": ["run", "-i", "--rm", "-v", "mcp-project-memory-my-app:/data", "mcp-project-memory"]
     }
   }
 }
@@ -80,15 +76,15 @@ If your client supports MCP prompts, `session-start` guides the assistant throug
 
 You can ask in plain language. The tool names below help when you want to specify exactly what to read or record.
 
-| Ask your assistant | Tools |
-| --- | --- |
-| What can I work on now, and what's blocked? | `task_next`, `task_get` |
-| What should I know before changing task T3? | `context_for_task` |
-| Why did we choose SQLite? | `search`, `decision_list`, `decision_get` |
-| Remember that the staging API times out after 15 seconds. | `fact_add` |
-| Find what we know about staging and flag conflicting information. | `fact_search`, `fact_get` |
-| Update just the deployment section of the plan. | `plan_get`, `plan_put` |
-| Record what passed and leave the remaining checks for tomorrow. | `session_close` or `handoff_set` |
+| Ask your assistant                                                | Tools                                     |
+| ----------------------------------------------------------------- | ----------------------------------------- |
+| What can I work on now, and what's blocked?                       | `task_next`, `task_get`                   |
+| What should I know before changing task T3?                       | `context_for_task`                        |
+| Why did we choose SQLite?                                         | `search`, `decision_list`, `decision_get` |
+| Remember that the staging API times out after 15 seconds.         | `fact_add`                                |
+| Find what we know about staging and flag conflicting information. | `fact_search`, `fact_get`                 |
+| Update just the deployment section of the plan.                   | `plan_get`, `plan_put`                    |
+| Record what passed and leave the remaining checks for tomorrow.   | `session_close` or `handoff_set`          |
 
 ### What to record
 
@@ -118,23 +114,23 @@ For detailed procedures, see [planning](skill/work-planning/references/planning.
 
 The defaults expose all tools, warn about missing readiness evidence, and require verified review evidence for completion.
 
-| Variable | Default | Purpose |
-| --- | --- | --- |
-| `DATA_DIR` | `./data` locally, `/data` in Docker | Directory containing `harness.db`. Use an absolute path locally to avoid depending on the client's working directory. |
-| `HARNESS_PROFILE` | `all` | Choose which tools, prompts, and resources the client can use. |
-| `HARNESS_READINESS_GATE` | `warn` | Check readiness when moving a task to `in-progress`. |
-| `HARNESS_REVIEW_GATE` | `enforce` | Check review evidence when moving a task to `done`. |
+| Variable                 | Default                             | Purpose                                                                                                               |
+| ------------------------ | ----------------------------------- | --------------------------------------------------------------------------------------------------------------------- |
+| `DATA_DIR`               | `./data` locally, `/data` in Docker | Directory containing `harness.db`. Use an absolute path locally to avoid depending on the client's working directory. |
+| `HARNESS_PROFILE`        | `all`                               | Choose which tools, prompts, and resources the client can use.                                                        |
+| `HARNESS_READINESS_GATE` | `warn`                              | Check readiness when moving a task to `in-progress`.                                                                  |
+| `HARNESS_REVIEW_GATE`    | `enforce`                           | Check review evidence when moving a task to `done`.                                                                   |
 
 For Node.js, add variables to the server's `env` object. For Docker, insert a pair such as `"-e", "HARNESS_PROFILE=development"` in `args` **before** the final image name. Restart the server and use `overview` to check the effective settings.
 
 ### Choose a profile
 
-| Profile | Best for | What's available |
-| --- | --- | --- |
-| `memory` | Notes and planning | Write facts, decisions, plans, handoffs, and log entries. Read tasks and sessions without changing their lifecycle. |
-| `development` | Day-to-day coding | Everything in `memory`, plus task management, requirements, readiness, reviews, and session management. |
-| `strict` | Teams that require both checks | `development` plus `project_doctor`, with both gates enforced. |
-| `all` or `admin` | Full access and maintenance | All capabilities, including diagnostics, export, import, entity merging, and link removal. |
+| Profile          | Best for                       | What's available                                                                                                    |
+| ---------------- | ------------------------------ | ------------------------------------------------------------------------------------------------------------------- |
+| `memory`         | Notes and planning             | Write facts, decisions, plans, handoffs, and log entries. Read tasks and sessions without changing their lifecycle. |
+| `development`    | Day-to-day coding              | Everything in `memory`, plus task management, requirements, readiness, reviews, and session management.             |
+| `strict`         | Teams that require both checks | `development` plus `project_doctor`, with both gates enforced.                                                      |
+| `all` or `admin` | Full access and maintenance    | All capabilities, including diagnostics, export, import, entity merging, and link removal.                          |
 
 Unknown profiles stop startup. Tools excluded by a profile cannot be called directly.
 
@@ -160,38 +156,38 @@ Use the `all` or `admin` profile. A full export contains project history, so tre
 2. On the target, check `overview` and back up any existing data. Pass the export as `data` to `harness_import` with `mode: "preview"` to inspect conflicts without writing.
 3. Choose the import mode below. After importing, check the project ID and task list. Restored active claims are invalidated, so agents must obtain fresh claims.
 
-| Mode | Effect |
-| --- | --- |
-| `preview` | Report proposed changes and conflicts. Write nothing. |
-| `merge` | Add missing records from a compatible history of the same project. Conflicting records stop the entire import. |
+| Mode      | Effect                                                                                                                                                                      |
+| --------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `preview` | Report proposed changes and conflicts. Write nothing.                                                                                                                       |
+| `merge`   | Add missing records from a compatible history of the same project. Conflicting records stop the entire import.                                                              |
 | `replace` | **Erase the target's current data** and restore the export. Replacing a different, non-empty project requires `confirmProjectId` set to the incoming export's `project.id`. |
 
 An empty target adopts the incoming project ID. The dump and target schema versions must match. Imports validate references and rebuild the search index before committing. See the [recovery guide](skill/work-planning/references/recovery.md) for more detail.
 
 ## Troubleshooting
 
-| Symptom | What to check |
-| --- | --- |
-| The server appears to wait when started manually. | This is expected for stdio. Let your MCP client launch it. There's no browser page or listening port. |
-| The client can't start the server. | Check that the client can run `docker` or `node`. For Docker, check the image name and keep `-i`. For Node.js, run `pnpm build` and check the absolute path to `dist/index.js`. |
-| A new chat shows no previous work. | Compare the project ID with the previous session. Check the volume name or `DATA_DIR` before importing anything. |
-| A tool is missing. | Check `HARNESS_PROFILE`. For example, `memory` doesn't expose `task_create`, and `development` doesn't expose `harness_export`. |
-| A task won't start or finish. | Read `readiness_get` or `review_get` for blockers. Check dependencies, claim ownership, and whether the evidence still matches the task and reviewed changes. |
-| You suspect inconsistent records. | Run `project_doctor` under `strict`, `all`, or `admin`. It reports issues and recovery steps without modifying data. |
+| Symptom                                           | What to check                                                                                                                                                                   |
+| ------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| The server appears to wait when started manually. | This is expected for stdio. Let your MCP client launch it. There's no browser page or listening port.                                                                           |
+| The client can't start the server.                | Check that the client can run `docker` or `node`. For Docker, check the image name and keep `-i`. For Node.js, run `pnpm build` and check the absolute path to `dist/index.js`. |
+| A new chat shows no previous work.                | Compare the project ID with the previous session. Check the volume name or `DATA_DIR` before importing anything.                                                                |
+| A tool is missing.                                | Check `HARNESS_PROFILE`. For example, `memory` doesn't expose `task_create`, and `development` doesn't expose `harness_export`.                                                 |
+| A task won't start or finish.                     | Read `readiness_get` or `review_get` for blockers. Check dependencies, claim ownership, and whether the evidence still matches the task and reviewed changes.                   |
+| You suspect inconsistent records.                 | Run `project_doctor` under `strict`, `all`, or `admin`. It reports issues and recovery steps without modifying data.                                                            |
 
 ## Development
 
 Install dependencies with `pnpm install --frozen-lockfile` before running these commands.
 
-| Command | Purpose |
-| --- | --- |
-| `pnpm dev` | Run the stdio server in watch mode. |
-| `pnpm build` / `pnpm start` | Compile TypeScript / run the compiled server. |
+| Command                       | Purpose                                        |
+| ----------------------------- | ---------------------------------------------- |
+| `pnpm dev`                    | Run the stdio server in watch mode.            |
+| `pnpm build` / `pnpm start`   | Compile TypeScript / run the compiled server.  |
 | `pnpm lint` / `pnpm lint:fix` | Check formatting and lint rules / apply fixes. |
-| `pnpm typecheck` | Check types without emitting files. |
-| `pnpm test` | Build and run the Vitest suite. |
-| `pnpm retrieval:eval` | Evaluate search and retrieval behavior. |
-| `pnpm release:rehearse` | Rehearse the release process. |
+| `pnpm typecheck`              | Check types without emitting files.            |
+| `pnpm test`                   | Build and run the Vitest suite.                |
+| `pnpm retrieval:eval`         | Evaluate search and retrieval behavior.        |
+| `pnpm release:rehearse`       | Rehearse the release process.                  |
 
 Start with [the entry point](src/index.ts), [MCP handlers](src/mcp), [profile definitions](src/profiles.ts), [the store](src/store.ts), and [SQLite migrations](src/db/migrations.ts). SQLite's FTS5 index handles text search, and recursive queries traverse links between records.
 

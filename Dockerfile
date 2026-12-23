@@ -1,11 +1,12 @@
 FROM node:22-bookworm-slim AS build
 WORKDIR /app
-COPY package.json pnpm-lock.yaml ./
-RUN corepack enable && pnpm install --frozen-lockfile
+COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
+COPY ui/package.json ./ui/package.json
+RUN corepack enable && pnpm install --frozen-lockfile --filter mcp-project-memory
 COPY tsconfig.json tsconfig.build.json ./
 COPY src ./src
 RUN pnpm build
-RUN pnpm prune --prod
+RUN CI=true pnpm prune --prod
 
 FROM node:22-bookworm-slim
 ENV NODE_ENV=production DATA_DIR=/data
