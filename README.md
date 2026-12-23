@@ -1,74 +1,28 @@
 # mcp-project-memory
 
-A dockerized **MCP server that gives AI coding sessions a durable memory**. It keeps the cross-session state of an AI-built project in a single SQLite file and exposes it as validated MCP tools: a task board with dependencies, an append-only decisions log, a session log, a structured handoff, a sectioned plan, and a searchable knowledge base wired into a project graph.
+Give your AI coding assistant a place to remember **what changed, why it changed, and what to do next**. When you start a new chat, your assistant can pick up the last handoff, find decisions about the code it's about to edit, and see which tasks are ready.
 
-On top of storage, it enforces two evidence gates: a **pre-work readiness drill** before a task can start, and an **adversarial code-review gate** that refuses to mark a task done until a review has been verified against the actual diff.
+This [Model Context Protocol (MCP)](https://modelcontextprotocol.io/) server runs locally over standard input and output (stdio). It stores each project's memory in a SQLite database. You don't need a separate database server, search service, or embedding API.
 
-No native dependencies. No vector database. No graph database. `node:sqlite` provides SQLite, FTS5, and recursive CTEs.
+The assistant records information through MCP tools. The server doesn't automatically capture chats, scan your repository, or run tests.
 
-## Highlights
-
-- **One small validated call per update** — no whole-file rewrites, no broken tables, no rewritten history.
-- **Append-only invariants in the API** — logs and facts have no update or delete tools; `D` and `F` refs are server-allocated and immutable.
-- **Dependency-aware work queue** — `task_next` resolves the next actionable task and reports what is blocking the rest.
-- **Knowledge base with provenance** — facts carry kind, origin, confidence, validity window, supersession, and typed links.
-- **Two gates, not two suggestions** — readiness blocks the start; review blocks completion. Both have `off` / `warn` / `enforce` policies.
-- **Durable project identity** — every store gets its own UUID, carried in exports and shown with server/schema versions and effective gates in `overview` and startup logs.
-- **Permanent task identities** — task numbers and slugs are never reused; `task_delete` archives work with its spec, citations, drills and reviews while tombstones and a durable high-water mark protect allocation.
-- **Portable state** — the whole store exports from one consistent read snapshot to a versioned JSON dump and restores in one transaction with `replace`, `preview`, or safe same-project `merge`; empty targets adopt the source identity, different non-empty targets require `confirmProjectId`, and every reference class plus FTS parity is validated before commit.
-- **Standalone** — its own package, lockfile, tests, and Dockerfile.
-
-## Architecture
-
-```
-MCP client (agent)
-       │  stdio
-       ▼
-  mcp-project-memory server
-       │
-       ├── tools / resources / prompts  (src/mcp)
-       ├── store + repositories         (src/store.ts, src/repositories)
-       └── node:sqlite                  (src/db)
-              │
-              ▼
-        harness.db   (single file; project identity, tasks + archive/tombstones,
-                      decisions, log, handoff, plan, facts + FTS5, links +
-                      entities, reviews, readiness, confirmations, migrations)
-```
-
-- **Transport**: stdio (`src/index.ts`).
-- **Schema**: forward-only migrations 1–21, applied atomically in `BEGIN IMMEDIATE` (`src/db/migrations.ts`). Migration 21 adds explicit fact conflict metadata (`subject`/`attribute`/`value`/`environment`) and the append-only `fact_events` table (dispute/qualify/supersede/resolve with origin/note/target provenance). Migration 7 rebuilds reviews into cycle/snapshot rows: each cycle binds immutable task identity, task spec hash/snapshot and readiness revision; paths, lines, risk, head and diff live on the cycle row and same-cycle rounds may update them (risk stays monotonic unless a recorded `riskJustification` lowers it). New cycles allocate a new CR ref and never inherit the prior cycle's base/head/diff; prior v5 rows stay readable as legacy history (including tombstone-only tasks) that cannot authorize new completions. One active (non-revoked) cycle row per task; reopening a done task or changing spec revokes the old approval and requires a fresh cycle. Migration 8 adds check head/diff freshness columns to `review_checks`; migration 9 persists an exemption's `decision_ref` on `reviews` (backfilling old exemption summaries only when the cited decision exists, so migration never creates an unimportable dump) so custom escalation summaries cannot lose or hijack the decision proof. Migration 10 repairs tied plan/handoff positions deterministically in `(position, id)` / `(position, name)` order and adds ordering indexes; migration 11 adds the partial `idx_facts_supersedes` index used by supersession checks and health scans; migration 12 adds and backfills `tasks.spec_hash` so readiness health counts missing/stale drills with aggregate/id queries without reading spec bodies. Migration 13 adds durable session identity/checkpoints, migration 14 adds session close/idempotency and refs, migration 15 adds the requirement registry, structured task criteria and review criterion verification with deterministic backfill, migration 16 expands review risk tiers (trivial/critical, reviewers) and preserves existing risk rows, migration 17 adds the verification-only pass flag, and migration 18 retires omitted task criteria in place (`retired_at`) instead of deleting historical rows, snapshots cited requirement text for readiness health staleness, and inserts deterministic placeholder requirements for historical readiness citations whose R-ref was never registered so upgraded stores still export/import. Migration 19 adds `task_claims` (one owner/token/lease row per task for atomic claims, renewals, releases and expired-lease reclaims). Migration 20 rebuilds `handoff_sections` with composite `(scope_kind, scope_id, name)` keys, per-section revisions and tombstones while migrating every existing row to the preserved global scope. Migration 21 adds explicit fact conflict metadata (`subject`, `attribute`, `value`, `environment`) plus the append-only `fact_events` table (dispute, qualify, supersede, resolve with origin, note, target and environment provenance); same subject+attribute+environment with overlapping validity and different values is flagged as a conflict without merging, while different environments or non-overlapping periods stay distinct. Expired, future, superseded, stale, disputed and qualified records carry distinct markers across search, context, resources and `fact_history`; disputed facts stay visible until explicitly resolved, superseded/expired records remain in history with status flags, and `includeSuperseded`/`includeExpired`/`includeHistory` expose them deliberately. Conflict grouping excludes only facts hidden by a currently-valid successor (future successors do not hide), `conflictsWith` lists only overlapping-validity pairs, `fact_supersede` requires a current successor and rejects supersession cycles at runtime/import/doctor, and `fact_resolve`/`fact_qualify` clear unresolved conflict warnings while preserving events/status (dispute changes attention to an actionable `fact_resolve` state); import normalizes conflict metadata and event fields consistently with append.
-- **Storage model**: one SQLite file at `DATA_DIR/harness.db`. The knowledge graph is a typed `links` table traversed with recursive CTEs; fact search is an FTS5 external-content table kept in sync by triggers. Every store has one durable UUID in `project_meta`.
-- **Allocation**: `D` / `F` / `T` / `CR` refs are allocated transactionally with unique-violation retries, so concurrent writers cannot mint the same ref. `T` allocation also uses a durable high-water mark plus tombstones, so archived or restored task ids and slugs are never reused.
+[Quick start](#quick-start) | [First session](#first-session) | [Everyday use](#everyday-use) | [Configuration](#configuration) | [Backups](#backups) | [Troubleshooting](#troubleshooting) | [Development](#development)
 
 ## Quick start
 
-Requires Node 22.13+ and pnpm. Use one isolated `DATA_DIR` per project — never point two projects at the same directory.
+Choose **Docker** or **Node.js**. Run the build commands from the root of this repository. Your MCP client will start the server when it connects, so you don't need to keep a terminal open.
 
-```bash
-pnpm install
-pnpm build
-DATA_DIR=./data/<project-slug> pnpm start
-```
+> **Use a separate volume or data directory for each project.** The examples use `my-app`. Replace it with a stable name for your project. Two clients pointing at the same storage will share tasks, decisions, and handoffs.
 
-Or run it with Docker (stdio transport, one named volume per project for persistence):
+### Docker
 
-```bash
+With Docker running, build the image once:
+
+```sh
 docker build -t mcp-project-memory .
-docker run -i --rm -v mcp-project-memory-<project-slug>:/data mcp-project-memory
 ```
 
-Point a project's volume at a host directory to keep data beside the repo:
-
-```bash
-docker run -i --rm -v %CD%/harness-data/<project-slug>:/data mcp-project-memory
-```
-
-The image always stores its database under `/data` (`DATA_DIR=/data`); the mounted volume is what isolates each project. Reusing one volume across unrelated projects would place them in the same store and is rejected on replace import by the project-identity confirmation contract.
-
-## Connect an MCP client
-
-Example Kilo CLI configuration (give each project its own named volume):
+Add `project-memory` to your client's MCP configuration. This example uses the `mcpServers` format. If you already have other servers, keep them alongside this entry.
 
 ```json
 {
@@ -76,11 +30,8 @@ Example Kilo CLI configuration (give each project its own named volume):
     "project-memory": {
       "command": "docker",
       "args": [
-        "run",
-        "-i",
-        "--rm",
-        "-v",
-        "mcp-project-memory-<project-slug>:/data",
+        "run", "-i", "--rm",
+        "-v", "mcp-project-memory-my-app:/data",
         "mcp-project-memory"
       ]
     }
@@ -88,330 +39,165 @@ Example Kilo CLI configuration (give each project its own named volume):
 }
 ```
 
+Docker creates the named volume on first use. `--rm` removes the container when the client disconnects, but the database stays in the volume. To store it in a host directory instead, replace the volume mapping with an absolute path such as `C:/project-memory/my-app:/data`.
+
+### Node.js
+
+Use Node.js **22.13 or later** and pnpm (the repository pins the version in [package.json](package.json)).
+
+```sh
+pnpm install --frozen-lockfile
+pnpm build
+```
+
+Point your client at the built server and a writable data directory. Replace both example paths with absolute paths on your machine. On Windows, paths like `C:/projects/mcp-project-memory/dist/index.js` work in JSON.
+
+```json
+{
+  "mcpServers": {
+    "project-memory": {
+      "command": "node",
+      "args": ["/absolute/path/to/mcp-project-memory/dist/index.js"],
+      "env": {
+        "DATA_DIR": "/absolute/path/to/project-memory/my-app"
+      }
+    }
+  }
+}
+```
+
+## First session
+
+Reload your MCP client and check that `project-memory` is connected. Try these requests in order:
+
+1. **Check the connection.** Ask: "Use `session_resume` to show the project ID, current handoff, and next task." An empty handoff and no tasks are normal on first use.
+2. **Leave a note.** Ask: "Use `handoff_append` to add 'Check the checkout flow on mobile' to `next-up`." Substitute a real next step if you prefer.
+3. **Verify persistence.** Restart the client, open a new chat, and ask: "Use `session_resume` to tell me where we left off." You should see the same project ID and your note.
+
+If your client supports MCP prompts, `session-start` guides the assistant through resuming work.
+
+## Everyday use
+
+You can ask in plain language. The tool names below help when you want to specify exactly what to read or record.
+
+| Ask your assistant | Tools |
+| --- | --- |
+| What can I work on now, and what's blocked? | `task_next`, `task_get` |
+| What should I know before changing task T3? | `context_for_task` |
+| Why did we choose SQLite? | `search`, `decision_list`, `decision_get` |
+| Remember that the staging API times out after 15 seconds. | `fact_add` |
+| Find what we know about staging and flag conflicting information. | `fact_search`, `fact_get` |
+| Update just the deployment section of the plan. | `plan_get`, `plan_put` |
+| Record what passed and leave the remaining checks for tomorrow. | `session_close` or `handoff_set` |
+
+### What to record
+
+- **Facts** describe observations. Use `fact_confirm` when you verify one again, `fact_qualify` to add a caveat, or `fact_dispute` and `fact_resolve` when evidence conflicts. `fact_health` flags facts that haven't been confirmed for 90 days.
+- **Decisions** explain a choice and its trade-offs. If a choice changes, use `decision_append` with `supersedes` rather than rewriting the original.
+- **Plans** describe the intended work. Edit one section at a time. Use `plan_export` for a Markdown view of the whole plan.
+- **Handoffs** tell the next session where to start. Use `handoff_append` to add a note or `handoff_set` to replace a section. For concurrent edits, pass the `expectedRevision` from `handoff_get`.
+
+Facts and decisions have permanent references such as `F12` and `D5`. Look up the exact reference to see the original, even after it's superseded. Search uses SQLite full-text matching, not semantic similarity. Link related names with `alias-of` if your team uses several terms for the same thing.
+
+### Working on a task
+
+With the default profile, or with `development` or `strict`, your assistant can track work from planning through review:
+
+1. **Resume.** Call `session_resume` once. Pass a `sessionId` to return to a specific session. Use `session_start` for new work or `session_checkpoint` to continue an interrupted session.
+2. **Choose work.** Use `task_next` to find unblocked tasks and `context_for_task` to collect relevant decisions, facts, dependencies, and past findings. Create missing tasks with `task_create` and set dependencies with `task_set_deps`.
+3. **Define success.** Before moving to `in-progress`, use `readiness_set` to state the goal, what is out of scope, and the commands that will verify it. Select acceptance criteria from `criteria_get` or, for tasks without structured criteria, quote the acceptance text from the task spec.
+4. **Record progress.** Checkpoint meaningful changes, record new facts and decisions, and run the promised checks. If you change the spec or criteria, check `readiness_get` for stale evidence.
+5. **Review.** Start a review with `review_start`. Record checks and findings, challenge each candidate, fix confirmed issues, and review the changes again. `review_get` lists missing evidence. Use `review_close` before marking the task `done` with the reviewed `headSha`.
+6. **Hand off.** Use `session_close` to record the outcome, evidence references, handoff, and optional task transition together. Reuse the same idempotency key and payload if you need to retry. You can close a session without completing the task.
+
+**Working with multiple agents?** `task_claim` reserves a dependency-ready `todo` task for 15 minutes by default. Keep the returned token for protected writes, renew it with `task_renew`, and release it with `task_release`. `session_resume` never claims work. `task_delete` archives a task rather than erasing its history or freeing its ID.
+
+For detailed procedures, see [planning](skill/work-planning/references/planning.md), [readiness](skill/work-planning/references/readiness.md), [review](skill/work-planning/references/review.md), and [knowledge management](skill/work-planning/references/knowledge.md).
+
 ## Configuration
 
-| Variable                 | Default   | Values                                                | Effect                                                                                                                                   |
-| ------------------------ | --------- | ----------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
-| `DATA_DIR`               | `./data`  | path                                                  | Directory holding `harness.db`; use one isolated directory per project. In the image it defaults to `/data`.                             |
-| `HARNESS_PROFILE`        | `all`     | `all` / `memory` / `development` / `strict` / `admin` | Selects the advertised MCP tool/prompt/resource surface; unknown values fail closed at startup. `strict` raises both gates to `enforce`. |
-| `HARNESS_REVIEW_GATE`    | `enforce` | `off` / `warn` / `enforce`                            | `enforce` refuses `done` without a verified review; `warn` allows it but flags it; `off` disables the gate.                              |
-| `HARNESS_READINESS_GATE` | `warn`    | `off` / `warn` / `enforce`                            | `enforce` refuses `in-progress` without a drill matching the current spec; `warn` counts gaps in `overview`.                             |
+The defaults expose all tools, warn about missing readiness evidence, and require verified review evidence for completion.
 
-## MCP tool profiles
+| Variable | Default | Purpose |
+| --- | --- | --- |
+| `DATA_DIR` | `./data` locally, `/data` in Docker | Directory containing `harness.db`. Use an absolute path locally to avoid depending on the client's working directory. |
+| `HARNESS_PROFILE` | `all` | Choose which tools, prompts, and resources the client can use. |
+| `HARNESS_READINESS_GATE` | `warn` | Check readiness when moving a task to `in-progress`. |
+| `HARNESS_REVIEW_GATE` | `enforce` | Check review evidence when moving a task to `done`. |
 
-`HARNESS_PROFILE` (default `all`) keeps the full surface backward compatible while letting clients advertise a focused tool set. Profiles are selected by config/env, unknown profiles fail closed before the server starts, and direct calls to tools, prompts or resources outside the advertised set are refused.
+For Node.js, add variables to the server's `env` object. For Docker, insert a pair such as `"-e", "HARNESS_PROFILE=development"` in `args` **before** the final image name. Restart the server and use `overview` to check the effective settings.
 
-| Profile       | Advertised capabilities                                                                                                                                                                                                                                                                   | Excludes                                                                                                                             |
-| ------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
-| `all`         | Full existing surface (58 tools, all resources/templates/prompts).                                                                                                                                                                                                                        | nothing                                                                                                                              |
-| `memory`      | Knowledge (`fact_add/get/confirm/health/search/dispute/qualify/resolve/supersede/history/link/neighbourhood`), handoff, plan, decisions, task/requirement/criteria/session/session-log reads, `context_for_task`, `overview`, `search`, `session_resume`; planning/session/drift prompts. | Task mutations/deps, readiness and review tools, durable session mutations, diagnostics, import/export, entity merge/unlink cleanup. |
-| `development` | `memory` + task lifecycle/deps (`task_create/update/delete/set_deps`), requirements/criteria, readiness, review state machine, durable session lifecycle, review prompts/resources.                                                                                                       | `harness_export`, `harness_import`, `project_doctor`, `entity_merge`, `fact_unlink`, and `harness://doctor`.                         |
-| `strict`      | `development` + `project_doctor` and `harness://doctor`; review and readiness gates are at least `enforce` unless the environment is already stricter.                                                                                                                                    | import/export, entity merge/unlink cleanup.                                                                                          |
-| `admin`       | Full surface including `harness_export`, `harness_import`, `project_doctor`, `entity_merge`, `fact_unlink`.                                                                                                                                                                               | nothing                                                                                                                              |
+### Choose a profile
 
-Profile policy floors are monotonic: a profile can raise a configured gate (`strict` forces both to `enforce`) but never lowers a stricter environment setting. Prompt exposure is profile-aware: `session-start`, `plan-from-requirements` and `drift-report` render profile-specific instructions using only advertised tools, and the test suite iterates every advertised prompt/resource per profile to verify referenced tools are a subset of that profile's tools and every advertised resource reads successfully. The defaults stay full-surface `all`; capability snapshots live in `test/contracts/profiles.json`.
+| Profile | Best for | What's available |
+| --- | --- | --- |
+| `memory` | Notes and planning | Write facts, decisions, plans, handoffs, and log entries. Read tasks and sessions without changing their lifecycle. |
+| `development` | Day-to-day coding | Everything in `memory`, plus task management, requirements, readiness, reviews, and session management. |
+| `strict` | Teams that require both checks | `development` plus `project_doctor`, with both gates enforced. |
+| `all` or `admin` | Full access and maintenance | All capabilities, including diagnostics, export, import, entity merging, and link removal. |
 
-## Project identity and safe restore
+Unknown profiles stop startup. Tools excluded by a profile cannot be called directly.
 
-Every store gets a durable UUID assigned once by migration 6. Upgrading a populated v5 store preserves all prior rows and assigns the identity once; reopening never changes it. `overview` returns `project`, `versions` (server and schema) and effective `gates`, and startup logs print the same identifiers and gates without filesystem paths.
+### How gates work
 
-`harness_export` reads every table in one consistent read transaction (a single snapshot even while writes continue) and carries that identity in `project` (`id`, `name`, `createdAt`) along with all data and task-history tables. The `harness_import` contract is:
+Each gate accepts `off` (skip), `warn` (allow and flag), or `enforce` (block until satisfied). The `strict` profile forces both to `enforce`.
 
-- **`mode: "preview"`** — reports per-table rows that would be inserted, identical rows that would be skipped, rows that would be updated (such as a monotonic task-allocator advance), and conflicts, without writing anything. Every validated reference class is covered for empty and non-empty targets: invalid, dangling, duplicate, cycle or structurally invalid rows (including session_log task refs, facts/decisions task refs and supersedes, dependency history, tombstones, allocator, anomalies and review/link/entity children) are counted as conflicts in their actual table and never reported as inserts. Cycle detection covers every edge in cyclic SCCs/multiple paths and cycles formed across target and incoming histories, and malformed or duplicate anomaly rows do not authorize dangling refs.
-- **`mode: "replace"`** — wipes every data table and restores the dump in one transaction. An empty target store adopts the dump's project identity, so a backup restores its source project exactly. A non-empty target with the same project id round-trips without extra confirmation. A non-empty target with a different project id is rejected before any write with an error previewing both identities and the target's existing row counts; pass `confirmProjectId` equal to the dump's `project.id` to explicitly replace the target with the source project. A mismatched confirmation is also rejected before any write.
-- **`mode: "merge"`** — combines only compatible same-project histories: an empty target adopts the dump identity, while a non-empty target must share the dump's project UUID. Rows not present in the target are inserted, identical rows are skipped, and replaying the same dump is idempotent. Unrelated project UUIDs, divergent same-ID rows, inconsistent child references, dependency or supersession cycles, and ambiguous task ancestry (for example `T1` versus `T01`) fail atomically with actionable guidance and no partial writes. Validation runs again inside `BEGIN IMMEDIATE`; this is not a cross-project reference remapping mode.
-- **Reference and schema validation** — every reference class is validated before commit: task dependencies and cycles, archive tombstones, readiness `serves` (actual task rows for `task_id`, actual tasks or historical tombstones for task citations), links and normalized entity rows (including link relation slugs and entity existence), the requirement registry, structured task criteria, review children (including criterion verification and decision refs), facts/decisions `task_id` and `supersedes`, fact confirmations, session log, dependency history and task anomalies. Malformed non-string or ambiguous task refs and missing parents are rejected with recovery guidance unless an explicit matching `task_id_anomalies` record from an upgraded store is present in the dump; recorded anomalous refs are preserved without guessing, and unexplained malformed/dangling refs are rejected. Historical references (reviews, readiness, facts, decisions, session log, links and released dependency history) must resolve to an active or archived task or a tombstone; task dependencies must reference actual active or archived task rows (not tombstones), and an active task cannot depend on an archived task. Incompatible format or schema-version errors include backup/upgrade/schema/server recovery guidance.
-- **FTS parity** — the restore unconditionally rebuilds `facts_fts` from the restored facts, then verifies indexed row IDs and FTS5 integrity before commit.
+Review requirements increase with risk. A `trivial` change needs relevant checks and a self-review summary. `low` adds correctness review, `medium` includes tests, `high` requires independent review and security coverage, and `critical` adds data and blast-radius checks plus two independent reviewers. Use `review_get` for the exact requirements of the current round.
 
-Keep one isolated `DATA_DIR` or Docker volume per project. With Docker, the volume is the project boundary: mount a distinct named volume (for example `mcp-project-memory-<project-slug>:/data`) per client entry rather than sharing a single volume.
+The server validates the evidence your client submits. It doesn't inspect the Git diff or recruit reviewers. Reopening a completed task or changing its spec invalidates the old approval.
 
-## The session protocol
+### Prompts and resources
 
-1. **Start** — call `session_resume` once: it selects your durable session when `sessionId` is supplied, otherwise the active task, before suggesting new work; it returns project identity, handoff previews, next/blockers, recent changes, relevant refs, remaining checks/review obligations, other active work and optional client-metadata drift. Do not repeat separate overview/handoff_get/task_next startup calls. Start or checkpoint a session with `session_start`/`session_checkpoint`, then `fact_search` on the area you are about to touch. Record the readiness drill (`readiness_set`) and flip the task to `in-progress`.
-2. **During** — flip status at every state change; checkpoint progress with `session_checkpoint`; capture binding rules with `decision_append` and observations with `fact_add` the moment they are discovered; keep the plan true with `plan_put`.
-3. **Before done** — run the checks, open the review gate, hunt → refute → fix → re-review, then close it and complete the task with the reviewed `headSha`.
-4. **End** — prefer one atomic `session_close` (idempotency key, outcome, handoff changes, evidence refs, optional gated task transition); legacy clients can still use `session_log_add` one condensed line and `handoff_set` sections.
+Clients that support prompts can use `plan-from-requirements`, `plan-review`, `readiness-brief`, `code-review`, `oracle-review`, `review-refute`, `review-triage`, `review-recap`, `task-completion`, and `drift-report` alongside `session-start`.
 
-The `session-start` MCP prompt renders steps 1 and the review reminder, so clients that surface prompts start on the ritual automatically.
+For read-only access, start with `harness://resume`, `harness://overview`, `harness://handoff`, or `harness://plan`. Open a specific record with a URI such as `harness://tasks/T3` or `harness://facts/F12`. If a list is truncated, pass its `nextCursor` as `cursor` to the matching list or search tool.
 
-## Tools
+## Backups
 
-### Tasks and dependencies
+Use the `all` or `admin` profile. A full export contains project history, so treat it as private project data.
 
-| Tool                                                          | Purpose                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
-| ------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `task_next`                                                   | The protocol pointer over active tasks: `next`, bounded `ready` projections (`readyTotal`, `truncated`), and `blockedOn` with unmet dependencies. Spec bodies stay in `task_get`. Response ceiling 2000 UTF-8 bytes.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
-| `task_list`                                                   | Bounded active task page, naturally sorted (`T2` before `T10`); optional `includeArchived`, `limit` (default 20, max 100) and keyset `cursor`; rows carry an empty `spec` (no body) plus `total`, `nextCursor`, `truncated`. Response ceiling 6000 UTF-8 bytes.                                                                                                                                                                                                                                                                                                                                                                                                                                       |
-| `task_get`                                                    | Full record for active or archived tasks: spec, `archivedAt` plus `dependsOn` / `dependents`.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
-| `task_create`                                                 | Append a task; `T`-numbers auto-allocated from a durable high-water mark; ids and slugs are never reused.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
-| `task_update`                                                 | Partial update of active tasks; free transitions, including reopen. Leaving `done` (including to `cancelled`) or changing spec invalidates/revokes the active approval; the next review cycle needs a new CR ref. Editing spec on a `done` task without explicitly moving off `done` (`in-progress`, `todo`, or `cancelled`) is refused so done work never loses its completion evidence; editing spec on an `in-progress` task is allowed and makes its drill stale until re-drilled, and the next explicit `in-progress` write requires the fresh drill.                                                                                                                                            |
-| `task_delete`                                                 | Archives a task: retains spec/citations/drills/reviews; refuses active dependents unless forced, then releases edges.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
-| `task_set_deps`                                               | Replace the dependency set; unknown, archived, self, and cyclic edges are rejected with the cycle path.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
-| `task_claim` / `task_renew` / `task_release` / `task_reclaim` | Atomic task claims/leases: claim only dependency-ready todo tasks, issue a unique owner token with TTL (default 15 minutes, deterministic injectable clock), renew/release with that token, and reclaim only an expired lease on a todo dependency-ready task (quarantine-safe; stale/expired tokens cannot mutate or complete protected task/readiness/review/session/handoff paths). Archive/delete requires the live claim token whenever the task is claimed or quarantined, and unclaimed legacy work remains usable. Resume never creates a claim, archive invalidates claims, and restore/import marks active claims invalidated/requeued with deterministic idempotent preview/merge/replace. |
+1. Call `harness_export` and keep the returned JSON outside the project's data directory. It includes the project ID and schema version.
+2. On the target, check `overview` and back up any existing data. Pass the export as `data` to `harness_import` with `mode: "preview"` to inspect conflicts without writing.
+3. Choose the import mode below. After importing, check the project ID and task list. Restored active claims are invalidated, so agents must obtain fresh claims.
 
-### Readiness and reviews
+| Mode | Effect |
+| --- | --- |
+| `preview` | Report proposed changes and conflicts. Write nothing. |
+| `merge` | Add missing records from a compatible history of the same project. Conflicting records stop the entire import. |
+| `replace` | **Erase the target's current data** and restore the export. Replacing a different, non-empty project requires `confirmProjectId` set to the incoming export's `project.id`. |
 
-| Tool                                                                                                                                           | Purpose                                                                                                                                                                                                                                                                                                                                                                                           |
-| ---------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `requirement_set` / `requirement_list`                                                                                                         | Stable `R`-ref requirement registry linked to requirement text (`requirement_set` allocates the next free ref when omitted); readiness `serves` and structured tasks validate `R` refs against this registry instead of accepting prefixes.                                                                                                                                                       |
-| `criteria_set` / `criteria_get`                                                                                                                | Stable per-task `AC` IDs linked to criterion text. Defining criteria opts a task into structured readiness; omitted IDs are retired (kept as history for old readiness/review citations, returned as `retiredCriteria`) rather than deleted; editing criteria stales affected drills and revokes verified review evidence. Tasks without active criteria keep the legacy verbatim-quote fallback. |
-| `readiness_set` / `readiness_get`                                                                                                              | Append-only pre-work drill and its start gate (`readiness-required`, `readiness-stale`, `canStart`). Structured tasks pass selected criterion IDs (`criteria`); legacy tasks keep the D10 quote fallback. Serves accepts registered `R`, `D`, `F`, `T` and this task's `AC` refs.                                                                                                                 |
-| `review_start` / `review_record_findings` / `review_refute` / `review_resolve` / `review_check` / `review_coverage` / `review_verify_criteria` | The review state machine: cycle-bound immutable task/spec/criteria/requirements/readiness snapshot with per-round paths/lines/risk/head/diff updates, monotonic risk with recorded `riskJustification` for explicit lowering, candidates, skeptic verdicts, fixes, executable evidence, and round-scoped criterion verification (with optional recorded decision exception).                      |
-| `review_close` / `review_get` / `review_list` / `review_health`                                                                                | Verify or inspect the gate and its hygiene. `review_get` reports structured criterion verification, risk requirements (required vs missing evidence), and closure blockers. `review_list` returns bounded row projections with `limit`, `cursor`, `total`, `nextCursor`, `truncated`; full evidence stays in `review_get`.                                                                        |
+An empty target adopts the incoming project ID. The dump and target schema versions must match. Imports validate references and rebuild the search index before committing. See the [recovery guide](skill/work-planning/references/recovery.md) for more detail.
 
-### Progress, handoff, and plan
+## Troubleshooting
 
-| Tool                                                                    | Purpose                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
-| ----------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `session_log_add` / `session_log_list`                                  | One-line append-only session log with filters; default page is the newest `limit` entries chronologically, with opaque `cursor` continuation to older entries and `total`/`truncated` metadata. Optional `sessionId` links a row to a durable session; legacy unscoped rows stay valid with `sessionId: null`.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
-| `session_start` / `session_checkpoint` / `session_get` / `session_list` | Durable session identity (id, optional task, safe relative workspace/branch/head/worktree labels with no absolute paths, explicit clock timestamps, client versions/capabilities/files metadata), append-only progress checkpoints, and bounded newest-first listing with filters/cursor. Multiple sessions may attach to one task; after a server restart an open session reports `state: interrupted` (with `stateReason: server-restarted` and `interruptedAt`) and a new checkpoint re-attaches it as `active`; closed sessions are terminal. No Git or filesystem inspection.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
-| `session_resume`                                                        | One bounded read for startup: selects the caller session if supplied, otherwise the active task before suggesting new work, exposes other active sessions/tasks without owning them, and returns project identity, versions/gates, handoff previews, next/blockers, recent changes, relevant refs with detail handles, remaining readiness checks/review obligations, and read-only drift against optional client-supplied metadata (workspace/branch/head/worktree, files, versions, capabilities, task/review refs). Covers empty, blocked, interrupted and completed boards; default JSON ceiling 6000 UTF-8 bytes with `truncated`; unknown metadata stays unknown and no filesystem scan or automatic edits occur.                                                                                                                                                                                                                                                                                                                                                 |
-| `session_close`                                                         | One transaction keyed by `sessionId` + `idempotencyKey` over outcome, handoff changes (set/append, array or map, optional project/task/worktree scope and expectedRevision), validated evidence refs (`T*/`slug, `D*`, `F*`, `CR*`, `R*`, `plan:*`, `entity:*`) and an optional gated task transition (`status`, `blockedReason`, `headSha`, `diffHash`). Persists exactly one session-log outcome; identical retries return the stored result with no duplicate log, conflicting replays fail, and interrupted or blocked sessions can close without declaring completion. Any failure (including stale scoped handoff revision or claim token) rolls back the whole close atomically, including log and task transition. The response and idempotent replay include the effective scoped handoff (global < project < worktree < task). Top-level claimToken belongs only to the session task; a different claimed transition/handoff target needs its own token via taskTransition/write options, and a claimed session never leaks its token to an unclaimed target. |
-| `decision_append` / `decision_list` / `decision_get`                    | Append-only `D`-numbered rules and gotchas with category, task link, and supersession. Ordinary `decision_list`, `search`, resources and overview hide decisions superseded by a current successor; `decision_list` accepts `includeSuperseded: true` for history and returns newest-first pages with `limit`/`cursor`, `total`, `nextCursor`, `truncated`; exact `decision_get` refs preserve superseded originals.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
-| `handoff_get` / `handoff_set` / `handoff_append`                        | Named handoff sections; whole-body upsert, empty body deletes, append without resending. Existing global sections are preserved; optional `project`/`task`/`worktree` scopes use safe labels (no absolute paths) with precedence global < project < worktree < task, and scope+name revisions are checked via `expectedRevision` (same expected revision: one succeeds, one actionable conflict; append never loses text). Task-scoped writes require a live task and claimToken while claimed; archive/delete explicitly retires task-scoped sections; session_close and resume use the effective scoped handoff. Import rejects live task-scoped rows for archived/missing tasks in replace/merge/preview unless retired (deleted=1).                                                                                                                                                                                                                                                                                                                                 |
-| `plan_list` / `plan_get` / `plan_put` / `plan_delete` / `plan_export`   | Sectioned plan; `plan_put` replaces exactly one section; `plan_export` renders the full document.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
-
-### Knowledge base
-
-| Tool                                                                | Purpose                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
-| ------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `fact_add`                                                          | Append-only `F`-numbered `gotcha` / `api-fact` / `insight` / `note` with provenance, validity window, links, and optional explicit conflict metadata `subject`/`attribute`/`value` (required together) plus `environment`.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
-| `fact_get`                                                          | One fact with every typed link, full confirmation history, append-only event history, conflict metadata/`conflictsWith`, and distinct lifecycle markers (`status`, `stale`, `needsVerification`, `expired`, `future`, `superseded`, `disputed`, `qualified`); exact refs preserve originals.                                                                                                                                                                                                                                                                                                                                                                                                                 |
-| `fact_confirm`                                                      | Re-stamp a fact as still true; appends a confirmation instead of editing.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
-| `fact_dispute` / `fact_qualify` / `fact_resolve` / `fact_supersede` | Append-only fact actions preserving provenance (`origin`, `note`, optional `targetRef`/`environment`); dispute marks `status: "disputed"`, qualify adds caveats, resolve clears active dispute while keeping event history, supersede hides the predecessor only when the successor is currently valid.                                                                                                                                                                                                                                                                                                                                                                                                      |
-| `fact_history`                                                      | Bounded history of facts (including expired/future/superseded/disputed/qualified with distinct status flags) and append-only events; scope by `ref` for one fact's event trail.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
-| `fact_search`                                                       | Bounded ranked hybrid FTS5/bm25 search; exact `F`-ref queries resolve first, entity `alias-of` links expand aliases/paraphrases (including task context/resume), provenance-weighted, Unicode terms reach FTS with non-Latin fallback; porter stemming is lexical, not semantic synonym recall. Filters by kind, origin, task, or entity (aliases resolve through `alias-of`). Conflicts are flagged separately (`conflict`/`conflictsWith`), never merged; `includeSuperseded`, `includeExpired` and `includeHistory` return historical rows with distinct status flags. Results carry body previews (`bodyChars`, `bodyTruncated`), `total`, `nextCursor` and `truncated`; full bodies stay in `fact_get`. |
-| `fact_link` / `fact_unlink` / `fact_neighbourhood` / `entity_merge` | Typed graph edges, recursive neighbourhood traversal, and alias folding; `alias-of` entity links are explicit graph data with no silent migration.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
-| `fact_health`                                                       | Orphan facts, duplicate-title pairs, unused entities, and facts stale for 90+ days over the same currently visible set; stale samples carry `stale: true` / `needsVerification: true`.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
-
-### Meta and portability
-
-| Tool                                | Purpose                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
-| ----------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `context_for_task`                  | Bounded task context assembly from existing graph, search, task, review and knowledge evidence (no embeddings): direct links, dependencies, task-linked facts/decisions, readiness-served refs, past review findings, and component/path/keyword matches with source refs, tool/URI detail handles, deterministic selection reasons, deduplication, current visibility and natural-ref tie-breaks. Default 12000 UTF-8 bytes; smaller caller budgets supported; trailing low-priority refs drop with `truncated`/`omitted`.                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
-| `project_doctor`                    | Explicit read-only diagnostics with the fixed catalog: `broken-references`, `graph-cycles`, `dependency-cycles`, `duplicate-identities`, `missing-review-evidence`, `missing-readiness-evidence`, `expired-claims`, `knowledge-conflicts`, `stale-handoffs`, `session-drift`, `fts-mismatch`, `dump-compatibility`, `effective-policy` (with active profile). Actionable codes/actions align with `session_resume`/`task_get` `attention` items (`expired-claim`/`task_reclaim`, `knowledge-conflict`/`fact_dispute`, `missing-check`/`review_check`, `stale-handoff`/`handoff_set`). Clean projects stay quiet (no warnings/attention). Optional client metadata flags outdated restart advice, supplied missing files, changed versions/capabilities and stale task/review refs while keeping unknown metadata unknown, with no filesystem scan or automatic fact/handoff edits. Returns per-check status, counts, bounded examples and recovery guidance; never raw sensitive bodies and never writes. |
-| `overview`                          | One-call bounded dashboard: project identity, server/schema versions, effective gates, archive/tombstone/anomaly status, active task counts, next resolution, handoff previews (`bodyChars`, `bodyTruncated`), latest log/decisions, plan counts and knowledge health counts. Uses count/aggregate queries only, no full health reports or duplicate similarity searches; ceiling 6000 UTF-8 bytes. No absolute paths.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
-| `search`                            | Substring search over active tasks, all current decisions (full set before limits; superseded hidden), and plan contents, plus ranked current fact previews; snippets are built after whitespace normalization; returns per-collection `totals` and `truncated`; ceiling 8000 UTF-8 bytes. Stemming matches word forms, not semantic synonyms; plan/fact budgets are unchanged.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
-| `harness_export` / `harness_import` | Versioned full-store dump from one consistent read snapshot (including project identity and task-history tables) and transactional restore. `replace` restores a backup; `preview` reports inserts, identical skips, updates and conflicts without writes; `merge` allows only compatible same-project histories with idempotent replay and atomic rejection of divergent/unrelated/inconsistent/ambiguous histories. Empty targets adopt the source identity; different non-empty targets require `confirmProjectId`. Validates all reference classes and entities/links, preserves explicit upgraded-store anomaly records without guessing, rebuilds and verifies FTS parity before commit, and gives backup/upgrade guidance on incompatible format or schema versions.                                                                                                                                                                                                                               |
-
-## Resources
-
-`harness://overview`, `harness://doctor` (read-only diagnostics snapshot), `harness://tasks` (bounded active task page), `harness://tasks/{id}` (full active or archived detail), `harness://handoff` (full; `overview` carries previews), `harness://decisions` (bounded current page, no bodies), `harness://decisions/history` (bounded page including superseded originals), `harness://facts` (bounded current page with body previews and stale markers), `harness://facts/{ref}` (full detail), `harness://reviews` (bounded row page), `harness://reviews/{ref}` (full evidence), `harness://session-log` (bounded latest-chronological page), `harness://sessions` (bounded durable-session page), `harness://sessions/{id}` (session detail with checkpoints and refs), `harness://resume` (default bounded `session_resume` payload), `harness://plan` (markdown detail). List resources return `total`, `nextCursor` and `truncated`; continue cursor pagination through the matching tool (`task_list`, `review_list`, `fact_search`, `decision_list`, `session_log_list`) or read the detail handle for full evidence. `harness://decisions` and `harness://session-log` cursors are accepted directly by `decision_list` / `session_log_list`; `harness://decisions/history` continues with `decision_list` `includeSuperseded: true`.
-
-## Prompts
-
-| Prompt                   | Purpose                                                                                                                         |
-| ------------------------ | ------------------------------------------------------------------------------------------------------------------------------- |
-| `session-start`          | The read-before-write ritual, with an optional focus area; starts with one `session_resume` call and durable session lifecycle. |
-| `readiness-brief`        | Renders the task spec, requirements, decisions, and the four pre-work sanity questions.                                         |
-| `plan-from-requirements` | Harvest → probe → plan → tasks → tracker, per the work-planning skill.                                                          |
-| `plan-review`            | Fresh-context plan review: the document alone, for a reviewer that never saw the conversation.                                  |
-| `drift-report`           | Stale-fact list, the re-verify/supersede protocol and explicit read-only session/restart drift from supplied client metadata.   |
-| `code-review`            | The hunter brief.                                                                                                               |
-| `oracle-review`          | Optional Oracles pass: use pinned digest-verified cached guidance (explicit refresh), check one law, feed the gate.             |
-| `review-refute`          | One candidate, claim and evidence only, for an isolated skeptic.                                                                |
-| `review-triage`          | Fix survivors, scan the bug class, and re-review.                                                                               |
-| `review-recap`           | Human-readable review report.                                                                                                   |
-| `task-completion`        | The mandatory end-of-task ritual.                                                                                               |
-
-## Knowledge base (facts + graph)
-
-The knowledge base is a property graph inside the same SQLite file. There is no separate search or graph service.
-
-- **Facts vs decisions** — a decision is a binding rule or choice with rationale and a rejected alternative. A fact is an observation: a gotcha, measured behavior, insight, or note. Link a fact to the decision it supports rather than duplicating it.
-- **Provenance** — every fact has `origin` (`user` outranks `agent`), `confidence` (0..1), an optional validity window, and `supersedes`. Search ranks user-stated and high-confidence facts higher. A successor hides a predecessor only while the successor is currently date-valid; future or expired replacements do not hide the current fact early; supersession chains and duplicate successors resolve deterministically. Expired/future and currently superseded facts are hidden from ordinary search/resources/health; exact refs and `includeSuperseded` preserve originals; stale facts stay visible with `stale: true` and `needsVerification: true`.
-- **Append-only** — facts keep immutable `F` refs. Retire one by superseding it (inline or `fact_supersede`), dispute/qualify/resolve with append-only events, and re-verify with `fact_confirm`. Confirmation and event history preserve provenance and feed staleness/lifecycle markers.
-- **Graph** — typed links (`affects`, `discovered-in`, `uses`, `about`, `implements`, `alias-of`, …) join facts, decisions, tasks, plan sections, and entities. Entities (components, files, technologies) are auto-created on first reference and never garbage-collected; `entity_merge` folds aliases; explicit `alias-of` links drive deterministic alias/paraphrase expansion without silent data migration.
-- **Retrieval** — `fact_search` uses FTS5 + bm25 with a porter tokenizer over Unicode terms (Chinese/CJK terms such as 搜索 reach FTS, with a deterministic non-Latin substring fallback). Exact `F`-ref queries resolve first; explicit entity `alias-of` graph links expand aliases and paraphrases in `fact_search`, task context and resume relevant refs. Stemming is lexical morphology ("polling" matches "polls"), not semantic recall; without an explicit alias link, synonyms/paraphrases without a shared stem are not matched and embeddings remain deferred (T40). Mixed-script and punctuation queries tokenize deterministically. `fact_neighbourhood` walks the graph with recursive CTEs for impact questions; `context_for_task` combines graph links, dependencies, search matches, decisions, review findings and facts (with conflict/disputed/stale markers) under a UTF-8 byte budget with detail handles.
-- **Offline retrieval evaluation (T37)** — `src/evaluation/retrieval.ts` freezes 40 labeled synthetic queries (18 tune / 22 held-out) covering exact refs, aliases, paraphrases (both alias-backed and genuine non-alias lexical paraphrases), multilingual, stale, conflict and unrelated cases, with explicit `alias-of` links and no silent data migration. Predeclared metrics are recall@5, shared top-5 MRR (same limit for baseline/candidate), serialized response bytes and median/p95 latency. `pnpm retrieval:eval` (offline, temp store) reports baseline lexical-only vs candidate: baseline overall recall@5 0.500 / MRR 0.475; candidate 1.000 / 0.975; held-out alias/paraphrase recall@5 gain +0.667 and MRR gain +0.625; max candidate response 3417 bytes (≤6000); unrelated queries empty; misses: none (0/40). The T40 recommendation is generated from the actual evaluation counts/gains/misses rather than hardcoded numbers: keep exact-ref + alias graph expansion and defer embeddings until future held-out paraphrases without explicit alias links miss (T41/T42 remain deferred).
-- **Hygiene** — `fact_health` reports orphans, duplicate-title candidates, unused entities, and facts not re-confirmed for 90 days; the counts also ride in every `overview`.
-
-## Readiness drill (entry gate)
-
-A task is ready to start when the agent can restate it in falsifiable terms and show evidence.
-
-| Question                    | Field                     | Evidence rule                                                                                                                                                                |
-| --------------------------- | ------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| What are we doing?          | `goal`                    | One line, in the agent's own words, phrased so it could be proven wrong.                                                                                                     |
-| Is that ok?                 | `acceptance` / `criteria` | Legacy tasks: a verbatim quote from the task spec (whitespace-insensitive, at least 8 chars). Structured tasks: selected `AC` criterion IDs; acceptance is optional context. |
-| Is that what we have to do? | `serves`, `outOfScope`    | Existing `R` / `D` / `F` / `T` refs plus this task's `AC` refs, plus explicit non-goals. Every cited ref must resolve.                                                       |
-| Is that how we do it?       | `commands`                | The exact checks that will prove the work â€” matched to `review_check` records by normalized command (trim, collapse whitespace, case-fold).                                |
-
-Every `readiness_set` adds an append-only revision carrying a spec hash (and, for structured tasks, the criteria hash and cited requirement-text snapshot/hash). Editing the task spec, its criteria, or a cited requirement's text makes the drill `readiness-stale` in `readiness_get`, health, overview and doctor, so the next `in-progress` write is refused until it is re-recorded. A legacy quote drill recorded before the task opt-ins into structured criteria also becomes stale. Existing D10-based legacy readiness rows remain readable historical records and cannot fabricate criteria snapshots; old readiness citations to retired criteria remain restorable/readable. Under `enforce`, both `task_update(status:"in-progress")` and `task_create(status:"in-progress")` require a matching drill.
-
-Risk tiers medium/high/critical also carry a readiness requirement (`requiresReadiness`): a missing or stale drill blocks `review_start` when `readiness=enforce`, appears as `readiness:missing`/`readiness:stale` in `review_get.requirements.missing`, becomes a closure/completion blocker under the combined enforce mode, a warning under warn mode, and nothing under off mode (reported through review health/doctor). Legacy upgraded drills with no `requirements_hash` fall back to recorded requirement-text snapshots, so edited cited requirement text stales them consistently in readiness assessment and review-start validation. Migration 18 also backfills non-legacy review `requirements_hash` from the readiness snapshot at the review revision, with a snapshot-based fallback for null hashes, so edited cited R-refs stale upgraded reviews and block completion.
-
-For structured tasks, reviews report which criteria were verified and which are unverified (`review_get`/`review_verify_criteria`). Unverified criteria are round-scoped and block closure/completion under strict gates (`review=enforce` + `readiness=enforce`) unless an unverified criterion cites a recorded exception decision; warn mode reports them as warnings and off mode does not warn.
-
-## Adversarial review gate (red-team gate)
-
-The gate separates finding bugs from confirming them, and makes the result a state transition the task cannot skip.
-
-```
-in-progress
-   ↓
-review_start      oracle + scope + risk tier
-   ↓
-HUNTING           fresh finders append candidates (no severity, no fixes)
-   ↓
-REFUTING          isolated skeptics try to kill each candidate
-   ↓
-FIXING            only survivors; fix the class, not the line
-   ↓
-RE-REVIEW         new round, delta scope; fingerprints dedupe
-   ↓
-VERIFIED          review_close + task_update(done, headSha)
-```
-
-Rules the server enforces:
-
-- **One review per task, max three discovery/fix rounds plus one verification-only pass.** A new round is refused while candidates are unrefuted or findings unresolved. If round 3 records fixes, exactly one later verification-only round (fresh context, checks and required lenses, no new findings or further fixes; update-current calls without fresh context are rejected) may verify them; any new material finding or further fix in that pass requires escalation or splitting the task, never another discovery pass. A criteria/spec/readiness/paths reset after the verification-only pass (including after done→reopen revokes the active review and changes paths or readiness revision) is blocked even when the previous verification-only cycle is revoked, and requires escalation/splitting rather than another discovery cycle. Verification-only rows require fresh context at closure and on import (tampered `fresh_context=0` rows are rejected/cannot complete). New cycles require fresh distinct head/diff values (a new cycle cannot reuse the previous cycle's head or diff). Reopening completed work starts a new review cycle with a new CR row (T12).
-- **Candidates are not findings.** Each needs `file:line`, a claim, a concrete failure mode, and quoted evidence. Style without a failure mode is rejected.
-- **Refutation is a separate phase.** High and critical risk need two confirming refuters for blockers/majors (lower tiers land on one confirmation as confirmed or plausible as appropriate); a single confirmation at high/critical leaves the finding `plausible` so the safe fix can proceed.
-- **Fixes need a later round.** A finding marked `fixed` cannot be verified by closing the same round; the delta must be re-reviewed (round 3 fixes by the one verification-only round 4).
-- **Clean is evidence, not silence.** Coverage records the files each lens examined. Required lenses follow the risk tier: trivial none (relevant checks plus a concise self-review summary), low correctness, medium correctness + tests, high correctness + tests + security, critical correctness + tests + security + data + blast-radius. A coverage row whose result is `findings` must be backed by a recorded finding in that same lens **and round**; otherwise it cannot certify findings and close refuses it.
-- **Promised checks are reconciled.** Readiness `commands` are compared with `review_check` records after deterministic command normalization (trim, collapse internal whitespace, case-fold). Only the latest run per normalized command counts; it must be in the reviewed round, bind to the reviewed head and diff, and come after the last fix. Checks default to the review's current head/diff; when close or assessment uses a non-null head/diff, the check must carry the same non-null head/diff or it is stale (unbound checks recorded before the head was known do not satisfy it). Blank or whitespace-only head/diff inputs are rejected. Missing, failed and stale checks are reported with the same rules in `review_get` (`reconciliation`), `review_close`, `task_update(done)` and `review_health`. Under strict gates (`review=enforce` + `readiness=enforce`) every promised command must be satisfied — lint alone cannot satisfy promised typecheck and test. `warn` reports promised-check gaps without blocking; `off` reports its mode explicitly without blockers or warnings. Failed checks and fresh green-check requirements remain enforced on close.
-- **Exceptions are recorded decisions.** Waived findings, high-severity rejections, medium/high/critical or escalated exemptions, and unverified structured criteria exceptions must cite a decision that still exists. Exemptions persist `decisionRef` on the review row; custom escalation summaries are supported without a D token, summary text citing a different D ref is rejected, and `review_get`, close, completion and `review_health` report missing or dangling decision references (legacy rows fall back to summary text only when the stored column is absent and the row is legacy).
-- **The reviewed head is the completed head.** `task_update(done)` requires the `headSha` (and `diffHash` when recorded) that the review verified, and re-asserts review evidence even when the task is already done and the spec is unchanged.
-- **No silent completion.** The only exits are a verified review or an explicit `exempt` review with a summary, plus a recorded decision when risk is medium/high/critical or the review was escalated. `review_get` and closure expose the risk policy's required versus missing evidence before and at closure.
-
-**Risk tiers** are derived from `changedPaths` / `linesChanged` when not supplied; supplied lines are evaluated even with empty paths (`>2000` critical, `>800` high), unknown/omitted scope is at least `medium`, and missing inputs never lower risk. Explicit `requestedRisk` cannot be lower than max(derived, unknown-scope floor, same-cycle baseline) without `riskJustification` with fully known scope; unknown scope cannot be lowered below medium even with justification. Critical risk requires fresh context and two distinct reviewers both at start and at closure/completion (including exempt closes; tampered dumps fail import), and critical exempt closes require a recorded decisionRef like medium/high.
-
-| Tier       | Typical change / requirement                                                                | Required lenses                                  | Fresh context | Reviewers  | Blocker/major confirmations |
-| ---------- | ------------------------------------------------------------------------------------------- | ------------------------------------------------ | ------------- | ---------- | --------------------------- |
-| `trivial`  | relevant checks + concise self-review summary (summary required at close)                   | none                                             | not mandatory | 1          | 1                           |
-| `low`      | docs, copy, additive behind a flag; correctness lens + latest relevant checks               | correctness                                      | not mandatory | 1          | 1                           |
-| `medium`   | ordinary product code; correctness + tests lens                                             | correctness, tests                               | required      | 1          | 1                           |
-| `high`     | auth, billing, migrations, CI, infra, public schema, >800 lines; independent review         | correctness, tests, security                     | required      | 1          | 2                           |
-| `critical` | >2000 lines or explicit critical; critical adds corroboration and two independent reviewers | correctness, tests, security, data, blast-radius | required      | 2 distinct | 2                           |
-| `exempt`   | historical non-code exemption; requires a recorded decision for medium/high/critical        | legacy historical behavior                       | n/a           | 0          | 0                           |
-
-All tiers require fresh relevant checks at closure (except `exempt`, whose historical close remains exempt), and readiness-promised commands remain reconciled under the configured gates. Existing D9/D12 rows and `low`/`medium`/`high`/`exempt` risk values in upgraded stores keep their historical behavior and are preserved by export/import.
-
-**Trust boundary**: the server does not spawn reviewers or read the diff. It enforces that a structurally complete review artifact exists, matches the declared head, covers the required lenses, and has no unresolved survivors. It is a commitment and audit gate, not a security boundary.
-
-## Optional: Oracle review pass
-
-`oracle-review` is an optional behavioral pass that runs alongside the adversarial gate; it does not change any gate requirement. It uses [TanStack Oracles](https://tanstack.com/blog/introducing-tanstack-oracles) to state one law from the task acceptance criteria, generate histories, compare production against an independent model, and shrink any disagreement to a minimal reproduction.
-
-The process uses reproducible, pinned Oracles guidance: source tag `@tanstack/oracles@0.0.8`, canonical URL `raw.githubusercontent.com/TanStack/oracles/@tanstack/oracles@0.0.8/packages/oracles/skills/oracles-explore/SKILL.md`, and known sha256 `ed7558b630bb97de9950c9e457eaffc1a4da7524900f0f41f54be12db6ac59a2`.
-
-```bash
-pnpm oracle:fetch             # reuse a valid cached copy offline; print path, bytes, sha256, provenance
-pnpm oracle:fetch --refresh   # explicitly re-download the pinned source and verify the known digest
-pnpm oracle:fetch --offline   # use only a valid cached copy; report unavailable clearly otherwise
-```
-
-The script caches `SKILL.md` plus `provenance.json` (version/tag, URL, sha256, bytes, fetchedAt) under the OS temp directory by default (`--out <dir>` overrides). Without `--refresh`, a valid cached copy is reused without network access and reports its provenance. Downloads are validated as non-empty Oracles content and checked against the known digest; the pair is staged and verified before commit, existing pair files are backed up, and any rename/write failure rolls both files back to the last good pair (no mixed new/old state), reporting the truthful outcome and only reporting success after the committed pair verifies. `--url`, `--tag`, `--sha256` and `--out` allow local fixtures/isolated caches for tests (no network is required by the test suite). The `oracle-review` prompt references the pinned version/digest, cache reuse and explicit `--refresh`, and tells the agent to report unavailable guidance clearly instead of silently reusing an unknown copy. No review-gate requirement changes.
-
-Oracle output feeds the existing tools; no new tables or tools are involved:
-
-| Oracles output                   | Recorded with                                                    |
-| -------------------------------- | ---------------------------------------------------------------- |
-| Law + authority                  | Task spec and `decision_append` refs                             |
-| Shrunk disagreement              | `review_record_findings` (`failureMode`, `evidence`, `classKey`) |
-| Oracle run (seed, command, exit) | `review_check` as `oracle:<law-id>`                              |
-| Exercised laws                   | `review_coverage` under the `tests` lens                         |
-| Missed bug or mutation gap       | `classScan` and a `review_health` follow-up                      |
-
-Use it when a task changes stateful behavior — ordering, incremental updates, dependency resolution, ref allocation, transactionality, visibility filters, import/export — where a small model can compute expected results independently. A passing oracle is not coverage: record the run and keep hunting the required lenses.
-
-## Work-planning skill
-
-The methodology lives in `skill/work-planning/`: a compact `SKILL.md` core plus targeted references loaded on demand (`references/planning.md`, `readiness.md`, `review.md`, `knowledge.md`, `recovery.md`). The core follows D14 structured criteria with legacy quote fallback, D15 risk tiers and the verification-only pass, actual server profiles, real session tool names (`session_resume` once at startup, `session_close` or legacy `session_log_add` + `handoff_set` at end), and no universal one-task-per-session rule. It preserves D4's conditional file-artifact fallback only when the MCP server is genuinely unavailable and says so explicitly instead of using blanket file fallbacks.
-
-```bash
-pnpm skill:install   # validate frontmatter, stage atomically, then install into ~/.kilocode/skills
-pnpm skill:check     # validate frontmatter and byte-compare sync without writing (exit 1 = out of sync)
-```
-
-Override the destination with `--dest <dir>` or `KILO_SKILLS_DIR` (useful for isolated installs/tests); `--source <dir>` overrides the skill source for fixture tests. The installer discovers every skill subdirectory (including broken or missing `SKILL.md`, failing closed with a clear error before writing any target), strictly validates each `SKILL.md` YAML frontmatter (rejecting malformed YAML such as unquoted colons, empty/null/empty-block descriptions, bad scalar/collection/nested types, and names that do not match the directory), copies into a staging directory inside the destination, verifies byte equality, replaces any previous install atomically with rollback on failure, keeps stale files out, never edits user-global config, and never modifies workspace rules.
-
-### Rules boundary (personal vs product defaults)
-
-Product defaults ship in `skill/work-planning/**` and the server contracts: store-as-truth, append-only refs, profile boundaries, D14/D15 gates, and the D4 conditional fallback. The following workspace files are **personal/workspace rules**, owned and edited by the user/workspace, not product defaults and not installed/overwritten by `skill:install`:
-
-| Workspace rule             | Ownership / scope                                                                                |
-| -------------------------- | ------------------------------------------------------------------------------------------------ |
-| `rules/comments.md`        | Personal style rule (no code comments).                                                          |
-| `rules/no-report-files.md` | Personal/workspace reporting rule; mirrors the product default that the store is the report.     |
-| `rules/npm.md`             | Personal/workspace package-manager preference (prefer pnpm/bun when the project has a lockfile). |
-| `rules/scratch-space.md`   | Personal machine-specific scratch paths and probe-record workflow.                               |
-| `rules/web-reading.md`     | Personal web-reading tool preference (`oc` CLI).                                                 |
-
-Read personal rules when present and let them refine style/tooling; they do not replace the store or weaken gates/profiles.
+| Symptom | What to check |
+| --- | --- |
+| The server appears to wait when started manually. | This is expected for stdio. Let your MCP client launch it. There's no browser page or listening port. |
+| The client can't start the server. | Check that the client can run `docker` or `node`. For Docker, check the image name and keep `-i`. For Node.js, run `pnpm build` and check the absolute path to `dist/index.js`. |
+| A new chat shows no previous work. | Compare the project ID with the previous session. Check the volume name or `DATA_DIR` before importing anything. |
+| A tool is missing. | Check `HARNESS_PROFILE`. For example, `memory` doesn't expose `task_create`, and `development` doesn't expose `harness_export`. |
+| A task won't start or finish. | Read `readiness_get` or `review_get` for blockers. Check dependencies, claim ownership, and whether the evidence still matches the task and reviewed changes. |
+| You suspect inconsistent records. | Run `project_doctor` under `strict`, `all`, or `admin`. It reports issues and recovery steps without modifying data. |
 
 ## Development
 
-```bash
-pnpm dev         # tsx watch, stdio
-pnpm build       # tsc -p tsconfig.build.json
-pnpm start       # node dist/index.js
-pnpm lint        # biome check
-pnpm lint:fix    # biome check --write
-pnpm typecheck   # tsc --noEmit
-pnpm test        # vitest run
-pnpm oracle:fetch # reuse/fetch the pinned Oracles explorer skill (--refresh to update)
-```
+Install dependencies with `pnpm install --frozen-lockfile` before running these commands.
 
-Project layout:
+| Command | Purpose |
+| --- | --- |
+| `pnpm dev` | Run the stdio server in watch mode. |
+| `pnpm build` / `pnpm start` | Compile TypeScript / run the compiled server. |
+| `pnpm lint` / `pnpm lint:fix` | Check formatting and lint rules / apply fixes. |
+| `pnpm typecheck` | Check types without emitting files. |
+| `pnpm test` | Build and run the Vitest suite. |
+| `pnpm retrieval:eval` | Evaluate search and retrieval behavior. |
+| `pnpm release:rehearse` | Rehearse the release process. |
 
-```
-src/
-  index.ts              entry point, stdio transport, lifecycle
-  config.ts             env parsing, version, gate modes
-  store.ts              HarnessStore wiring + overview/search aggregation
-  db/                   database open/close, migrations
-  repositories/         one module per domain (tasks, decisions, facts, graph, …)
-  mcp/                  server, tools/, resources, prompts
-test/                   unit, property, portability, migrations, readiness, knowledge, contracts
-scripts/                validated staged skill install and reproducible Oracles skill fetch
-skill/work-planning/    the installable skill (compact SKILL.md + on-demand references/)
-```
+Start with [the entry point](src/index.ts), [MCP handlers](src/mcp), [profile definitions](src/profiles.ts), [the store](src/store.ts), and [SQLite migrations](src/db/migrations.ts). SQLite's FTS5 index handles text search, and recursive queries traverse links between records.
 
-Contract and migration safety: tool/resource/prompt changes fail the surface snapshot in `test/contracts`; migrations are exercised by upgrading populated v1 and v5 fixtures. Re-record the contract snapshot deliberately when the surface changes:
+If you intentionally change the MCP interface, update the [contract snapshots](test/contracts) with `pnpm exec vitest run -u test/contracts.test.ts` and inspect the diff. For release history, see the [changelog](CHANGELOG.md).
 
-```bash
-pnpm exec vitest run -u test/contracts.test.ts
-```
+### Optional tools
 
-## Design notes
-
-- Append-only invariants live in the API surface: there are no edit/delete tools for logs or stored fact content, and `D` / `F` refs are immutable; fact dispute/qualify/supersede/resolve are append-only events preserving provenance.
-- `harness_import` `mode: "merge"` never mixes unrelated stores: a non-empty target must share the dump's project UUID, overlapping rows must be identical, children must resolve consistently and task ancestry must be unambiguous, so independent `F1` histories cannot attach each other's confirmations, links or review children. Use `mode: "preview"` first to inspect inserts, skips and conflicts; divergent histories need reconciliation or `mode: "replace"` with `confirmProjectId` and a backup. Cross-project reference remapping remains out of scope.
-- Statuses, fact kinds, fact origins, review phases, lenses, and severities are `CHECK`-constrained in SQLite; `facts.supersedes` format is enforced by a schema trigger.
-- **Plan and handoff ordering.** `plan_sections` uses fractional positions with a deterministic `(position, id)` order. Normal `plan_put` is an indexed anchor/gap lookup in a transaction; when the gap between neighbors falls to `<= 1e-6` (or a midpoint collapses) the section list is rebalanced to consecutive integers in one transaction, so repeated same-anchor inserts keep the latest insert directly after the anchor without ties. Re-putting an existing section retains its position, and unanchored puts append at `MAX(position)+1`. Migration 10 repairs pre-existing ties deterministically; export/import preserves positions in `(position, id)` order. `handoff_sections` uses scoped `(scope_kind, scope_id, position, name)` ordering with an index; updates reuse the existing position and appends use indexed per-scope `MAX(position)+1`.
-- **Overview hot path.** `overview` reads aggregate/projection queries only: task status counts, bounded status summaries, SQL ready-count + limited ready/waiting rows and limited unmet-dependency summaries (no materializing every todo/dependency row), handoff previews, plan counts, recent decision/log projections, fact counts plus count-only health queries and an in-memory Unicode-safe duplicate-title scan of the newest 100 titles (no per-row FTS duplicate searches), a one-query review summary, and aggregate readiness health over `tasks.spec_hash` + limited sample ids (no spec or acceptance bodies). It never loads task specs, fact/review/decision bodies or handoff bodies into the overview payload. Explicit `fact_health` still returns full samples and exact counts, including CJK exact/similar duplicate titles while rejecting single-token ASCII overlaps such as `alpha beta` vs `alpha gamma`.
-- **Bounded projections and pagination contract.** Default list/queue/review/knowledge/resource payloads are projections: `task_list`, `task_next` and overview task rows omit spec bodies (use `task_get`/`harness://tasks/{id}`); `review_list` omits oracle/spec snapshot/finding bodies (use `review_get`/`harness://reviews/{ref}`); `fact_search` and `harness://facts` carry body previews (use `fact_get`/`harness://facts/{ref}`); `harness://decisions` omits bodies (use `decision_get`). Task, review, decision, session-log and unranked fact cursors are opaque keyset cursors (`natural (number,id)`, numeric `id`, decision `ref`, fact `ref`; session-log walks older ids with `id < cursor`) with deterministic totals; ranked `fact_search` cursors encode the next offset. `harness://session-log` keeps the newest entries in chronological order by default and returns an older-page cursor; `decision_list` and `session_log_list` accept resource cursors unchanged. Pagination is deterministic under a stable snapshot: each call evaluates its count and page rows against the same deterministic ordering and following `nextCursor` returns each matching id once without gaps or duplicates; keyset cursors remain stable for id-ordered lists when rows are inserted between calls, while ranked fact search should not interleave writes between pages because rank order is recomputed. Schemas for the paginated inputs live in the contract snapshot (dump schema version 21).
-- **Response budgets.** Serialized MCP tool text is budgeted in UTF-8 bytes: `overview` ≤ 6000, bounded task page (`task_list`/resource) ≤ 6000, `task_next` ≤ 2000, `search` ≤ 8000. Oversized collections drop trailing entries with `truncated: true` and a `nextCursor` (with a minimum item kept where a response must preserve its sole match), and oversized strings are shortened iteratively by UTF-8 byte budget with `…` markers, codepoint-safe (no split surrogates), while protecting enum/identity fields (`status`, `kind`, `origin`, `phase`, `risk`, `verdict`, `gates.review`, `gates.readiness`, refs/cursors) and keeping valid JSON and stable ids. `task_next` bounds its unmet dependency summary (`unmetTotal`, `truncated`) without truncating `status` enum values, and its top-level `truncated` reflects a truncated nested blockedOn queue; `search` keeps its sole matching fact and exposes a preview while staying under ceiling, and `session_resume` stays within a 6000-byte default ceiling with protected identity/state/ref/handle fields and a `truncated` marker. `project.name` is capped at 200 characters at import (`MAX_PROJECT_NAME_LENGTH`), and if an existing store already holds an oversized name the overview budget safely shortens it without touching gate enums. Detail handles (`task_get`, `review_get`, `fact_get`, `decision_get`, `plan_get` and their detail resources) are intentionally unbounded by these ceilings.
-- **Profile discovery metric.** `test/performance.test.ts` records the T18 pre-profile baseline (45 tools, 51329 compact / 71406 pretty schema bytes) and the per-profile measurement for `client.listTools()` in compact `JSON.stringify(tools)` bytes and pretty-printed bytes:
-
-  | Profile         | Tools | Compact schema bytes | Delta vs T18    | Pretty schema bytes | Delta vs T18     |
-  | --------------- | ----- | -------------------- | --------------- | ------------------- | ---------------- |
-  | `all` (default) | 67    | 100640               | +49311 (+96.1%) | 152862              | +81456 (+114.1%) |
-  | `memory`        | 36    | 41446                | -9883 (-19.3%)  | 59071               | -12335 (-17.3%)  |
-  | `development`   | 62    | 88072                | +36743 (+71.6%) | 132678              | +61272 (+85.8%)  |
-  | `strict`        | 63    | 90304                | +38975 (+75.9%) | 135733              | +64327 (+90.1%)  |
-  | `admin`         | 67    | 100640               | +49311 (+96.1%) | 152862              | +81456 (+114.1%) |
-
-  The test asserts these exact per-profile measurements and deltas against the stored T18 baseline; it also records delta-vs-`all` in stdout. Duplicate-title health ignores titles differing only by a numeric token (for example `retry policy 1` vs `retry policy 2`).
-- **Project diagnostics and read-only opens.** `project_doctor` and `harness://doctor` run read-only checks over the current store and an optional supplied dump; the dump is validated without importing and corrupt/incompatible dumps return counts, bounded examples and actionable codes. Output never includes raw fact, decision, review, task or handoff bodies. `openDatabase(path, { readOnly: true })` / `openDatabaseReadOnly(path)` open an existing database read-only; when an uncheckpointed `-wal` is present they use a normal read-only SQLite connection to read the latest committed WAL state without writing, otherwise an immutable URI avoids WAL/SHM creation. Diagnostics never run migrations or mutate the store, use in-memory temp tables for FTS content-parity checks, report schema-version mismatch instead of upgrading, and give clear errors for missing or inaccessible paths/read-only directories. The doctor catalog includes `expired-claims`, `knowledge-conflicts`, `missing-review-evidence`, and `stale-handoffs`, and `session_resume`/`task_get` share actionable `attention` items/codes (`expired-claim`→`task_reclaim`, `knowledge-conflict`→`fact_dispute`/`fact_resolve` with required `note`, `missing-check`→`review_check`, `stale-handoff`→`handoff_set` including `scope`/`scopeId`) while clean projects emit no attention/warnings. Attention staleness uses the injected store clock, bounds per category (round-robin so later categories survive) with a `truncated` marker, scoped stale-handoff actions/details target the right scope, and `task_reclaim` recovers expired in-progress/blocked leases by resetting to todo and reclaiming when ready or releasing/invalidating unready claims with actionable guidance; `task_claim` still accepts only ready todo tasks. Resume `relevantRefs` omits hidden/superseded/non-current facts and decisions like `context_for_task`. `overview` includes the active `profile`; heavy doctor/dump/FTS diagnostics never run on startup or resume.
-- **Release, migration and rollback rehearsal (T39).** `pnpm release:rehearse` (`scripts/release-rehearsal.mjs`, temp-only, no publishing/live migration) builds the prior schema-v5 binary from a git ref (default pinned `b662c66`, override `--prior-ref <v5-ref>`), seeds a v5 store, rehearses a copied upgrade to schema v21 with legacy rows preserved, backup/restart/resume (interrupted session recovery), two-process concurrent claim (one owner, loser already-claimed), reviewed completion (missing-check block then verified review + atomic close), rollback by restoring the matching pre-upgrade backup into a clean directory and running the prior binary (guarded to refuse any migrated schema), and offline skill install/check. `--docker` additionally builds the image and rehearses clean-start restart and populated v5 upgrade/backup/restart on isolated named Docker volumes. **Prerequisites**: Node ≥22.13.0 (`node:sqlite`) and, for `--docker`, Docker Engine/Desktop with a reachable `node:22-bookworm-slim` build image/pnpm install; the direct-Node path is offline after local git history/dependencies are present. The script maps R1–R9 to concrete evidence (reviewed completion, v5 copy/backup/rollback hash match, review gate, bounded reads, knowledge/diagnostics/retrieval tests, restart/resume, profiles+offline skill, competing claims, gates/no release) and lists deferred T40 (embeddings), T41 (foreign-history remapping) and T42 (read-only viewer). The default prior ref is pinned to the explicit schema-v5 commit `b662c66` (not `HEAD`, which is schema v21 after commits); override with `--prior-ref <v5-commit>` if needed. The rollback guard is exercised by actually calling the prior-binary runner against the migrated copy: it rejects with `refusing to run prior ...` before audit/process start, and the report fields derive from that attempt. Tests exercise the rehearsal via `test/portability.test.ts`; `--docker` was also run on the development host with all checks green.
-- **Performance measurements.** `test/performance.test.ts` records 100/1000/5000-fact overview and `fact_health` timing distributions to stdout (`[timing]`) and enforces deterministic query-count/row-read bounds; it deliberately has no wall-clock CI cutoff. Observed medians on the development host (2026-12-22): overview 3.57 / 4.33 / 5.10 ms; `fact_health` 3.58 / 4.90 / 8.57 ms (target: 5000-fact median within 10x the 100-fact median on matched hardware).
-- Facts are indexed by an FTS5 external-content table (porter tokenizer) kept in sync by triggers; the knowledge graph is traversed with recursive CTEs. `facts.supersedes` is covered by the partial index added in migration 11.
-- Task archive keeps the task row, spec, readiness drills, reviews, links and citations; archived tasks leave default active lists and scheduling but remain readable by `task_get`. IDs and slugs are reserved forever through `task_tombstones` and the durable `task_allocator` high-water mark; numeric identities are canonical (`T0`, `T1`, …), so zero-padded aliases such as `T01` cannot bypass an archived `T1` and are rejected for new tasks. Legacy stores that already contain both representations (or a task row colliding with a tombstone/historical reference) preserve the rows on upgrade/restore and record the collision in `task_id_anomalies` (surfaced in `overview`) instead of guessing; allocation remains safe. Migration 6/import also backfills tombstones from historical references and records other ambiguous task refs without aborting valid stores.
-- Forcing archive releases active dependent edges into `task_dep_history` and reports `releasedDependents`; it never deletes historical citations or review evidence. Plan deletion still cleans plan links.
-- **Generated lifecycle integrity model.** `test/properties.test.ts` runs a fast-check state machine against an independent model for generated create/drill/update/review/close/cancel/archive/import/restore histories plus deterministic F5–F7 and v5 migration replays. It asserts permanent IDs and canonical numeric allocation, preserved review evidence, no invalid completion, and normalized export/import round-trip equality; the normalized comparison excludes only the volatile `exportedAt` timestamp and row array order (each table is sorted canonically before comparison). The model mirrors reachable production updates: spec-only edits on `in-progress` tasks are allowed and require a fresh drill before the next explicit `in-progress` transition, while spec-only edits on `done` tasks are rejected without revoking completion evidence. Failures report the fixed seed and path, and a deterministic scratch-copy perturbation test proves the comparison detects a changed expected snapshot without leaving failing code behind.
-- The package has no imports from the surrounding repository; it builds and gates anywhere.
-
-## Releasing
-
-Bump the version in `package.json` (`SERVER_VERSION` reads it directly), then:
-
-```bash
-pnpm lint && pnpm typecheck && pnpm test && pnpm build
-git tag v0.3.0 && git push origin main v0.3.0
-docker build -t mcp-project-memory:0.3.0 -t mcp-project-memory:latest .
-```
-
-`CHANGELOG.md` follows Keep a Changelog. Never ship a schema change without a migration entry and its upgrade test.
+- **Work-planning skill:** `pnpm skill:install` installs the [bundled skill](skill/work-planning/SKILL.md) under `~/.kilocode/skills`. Run `pnpm skill:check` to compare the installed copy with the repository. The personal preferences in [rules](rules) aren't required to run the server.
+- **Oracle review:** `pnpm oracle:fetch` retrieves pinned, digest-verified guidance for comparing behavior against an independent model. Use `--offline` to require a cached copy or `--refresh` to download it again. Record the result as review evidence, not a substitute for the required review.
