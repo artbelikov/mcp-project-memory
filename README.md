@@ -29,13 +29,13 @@ _Task detail: readiness and review summary for the synthetic task; the recorded 
 
 ## Quick start
 
-Choose a prebuilt Docker image after publication, a local Docker build, or a Node.js install from source. Your MCP client will start the server when it connects, so you do not need to keep a terminal open.
+Choose the prebuilt Docker image, a local Docker build, or a Node.js install from source. Your MCP client will start the server when it connects, so you do not need to keep a terminal open.
 
 > **Use a separate volume or data directory for each project.** The examples use `my-app`. Replace it with a stable name for your project. Two clients pointing at the same storage will share tasks, decisions, and handoffs.
 
-### Prebuilt Docker image (candidate; staged until release)
+### Prebuilt Docker image
 
-> **Release status (2026-12-24):** The versioned image tag and publish workflow for `0.3.0` are staged for release; the image is **not yet published** and its digest will be recorded when it is. Until publication, use [Build locally with Docker](#build-locally-with-docker) or [Node.js from source](#nodejs-from-source). After publication, make this the default path, replace this notice, and optionally pin the recorded digest. The configuration below is the intended build-free install once the release is live.
+> **Release 0.3.0 (2026-12-24):** Published at `ghcr.io/artbelikov/mcp-project-memory:0.3.0` (`linux/amd64`), digest `sha256:f8e2bc15a943f373b78357d4397a07e4424167318420aa1405b2db2f43c2535d`. The configuration below pins that digest; the tag is mutable, while the digest is the reproducible reference. It was verified by anonymous pull and a fresh-container MCP persistence/isolation smoke. See the [v0.3.0 release notes](https://github.com/artbelikov/mcp-project-memory/releases/tag/v0.3.0).
 
 ```json
 {
@@ -48,7 +48,7 @@ Choose a prebuilt Docker image after publication, a local Docker build, or a Nod
         "--rm",
         "-v",
         "mcp-project-memory-my-app:/data",
-        "ghcr.io/artbelikov/mcp-project-memory:0.3.0"
+        "ghcr.io/artbelikov/mcp-project-memory:0.3.0@sha256:f8e2bc15a943f373b78357d4397a07e4424167318420aa1405b2db2f43c2535d"
       ]
     }
   }
