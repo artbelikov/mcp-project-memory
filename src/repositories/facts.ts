@@ -3,17 +3,25 @@ import { withTransaction, withUniqueRetry } from '../db/database.js'
 import { HarnessError } from '../errors.js'
 import {
   assertMaxLength,
-  assertString,
+  FACT_EVENT_ACTIONS,
+  FACT_REF_PATTERN,
+  type FactAppendInput,
+  type FactEventAction,
+  type FactKind,
+  type FactOrigin,
+  isFactKind,
+  isFactOrigin,
+  MAX_FACT_NOTE_LENGTH,
+  validateFactAppendInput,
+  validateFactEventInput,
+  validateFactKind,
+  validateFactOrigin,
+} from '../rules.js'
+import {
   decodeCursor,
   encodeCursor,
-  FACT_REF_PATTERN,
   ftsMatchQuery,
   ftsSearchTerms,
-  LOG_DATE_PATTERN,
-  MAX_FACT_BODY_LENGTH,
-  MAX_FACT_CONFLICT_FIELD_LENGTH,
-  MAX_FACT_NOTE_LENGTH,
-  MAX_FACT_TITLE_LENGTH,
   MAX_SEARCH_QUERY_LENGTH,
   nextNumberIn,
   nowIso,
@@ -24,8 +32,8 @@ import {
 import type { GraphRepository, Link } from './graph.js'
 import { factNotSupersededSql, factVisibleSql } from './knowledge-visibility.js'
 
-export const FACT_EVENT_ACTIONS = ['dispute', 'qualify', 'supersede', 'resolve'] as const
-export type FactEventAction = (typeof FACT_EVENT_ACTIONS)[number]
+export type { FactAppendInput, FactEventAction, FactKind, FactOrigin } from '../rules.js'
+export { FACT_EVENT_ACTIONS, FACT_KINDS, FACT_ORIGINS, normalizeConflictField } from '../rules.js'
 
 export type FactStatus = 'current' | 'stale' | 'disputed' | 'expired' | 'future' | 'superseded'
 
@@ -47,11 +55,6 @@ export type FactConflictGroup = {
   refs: string[]
   values: string[]
 }
-
-export const FACT_KINDS = ['gotcha', 'api-fact', 'insight', 'note'] as const
-export type FactKind = (typeof FACT_KINDS)[number]
-export const FACT_ORIGINS = ['user', 'agent'] as const
-export type FactOrigin = (typeof FACT_ORIGINS)[number]
 
 export type Fact = {
   ref: string
@@ -113,23 +116,6 @@ export type FactFilter = {
   limit?: number
   offset?: number
   cursor?: string
-}
-
-export type FactAppendInput = {
-  kind: FactKind
-  title: string
-  body: string
-  origin?: FactOrigin
-  confidence?: number
-  taskId?: string
-  supersedes?: string
-  validFrom?: string
-  validTo?: string
-  subject?: string
-  attribute?: string
-  value?: string
-  environment?: string
-  links?: { rel: string; dst: string }[]
 }
 
 export type FactEventArgs = {
@@ -249,40 +235,28 @@ export class FactsRepository {
   ) {}
 
   append(input: FactAppendInput): { fact: Fact; similar: SimilarFact[] } {
-    const kind = assertKind(input.kind)
-    const title = assertString(input.title, 'title', MAX_FACT_TITLE_LENGTH)
-    const body = assertString(input.body, 'body', MAX_FACT_BODY_LENGTH)
-    const origin = assertOrigin(input.origin ?? 'agent')
-    const confidence = assertConfidence(input.confidence ?? 1)
-    const validFrom = assertDate(input.validFrom, 'validFrom')
-    const validTo = assertDate(input.validTo, 'validTo')
-    if (validFrom !== null && validTo !== null && validFrom > validTo) {
-      throw new HarnessError('invalid', 'validFrom must not be after validTo')
+    const validated = validateFactAppendInput(input)
+    const {
+      kind,
+      title,
+      body,
+      origin,
+      confidence,
+      validFrom,
+      validTo,
+      subject,
+      attribute,
+      value,
+      environment,
+      taskId,
+      supersedes,
+      links,
+    } = validated
+    if (taskId !== undefined && !this.taskExists(taskId)) {
+      throw new HarnessError('not-found', `task "${taskId}" does not exist`)
     }
-    const subject = normalizeConflictField(input.subject, 'subject')
-    const attribute = normalizeConflictField(input.attribute, 'attribute')
-    const value = normalizeConflictField(input.value, 'value')
-    const environment = normalizeConflictField(input.environment, 'environment')
-    if (
-      (subject === null || attribute === null || value === null) &&
-      (subject !== null || attribute !== null || value !== null)
-    ) {
-      throw new HarnessError(
-        'invalid',
-        'subject, attribute and value must be provided together to define conflict metadata',
-      )
-    }
-    if (environment !== null && subject === null) {
-      throw new HarnessError(
-        'invalid',
-        'environment requires subject, attribute and value conflict metadata',
-      )
-    }
-    if (input.taskId !== undefined && !this.taskExists(input.taskId)) {
-      throw new HarnessError('not-found', `task "${input.taskId}" does not exist`)
-    }
-    if (input.supersedes !== undefined && this.findRef(input.supersedes) === null) {
-      throw new HarnessError('not-found', `fact "${input.supersedes}" does not exist`)
+    if (supersedes !== undefined && this.findRef(supersedes) === null) {
+      throw new HarnessError('not-found', `fact "${supersedes}" does not exist`)
     }
     const similar = this.findSimilar(title)
     const at = nowIso()
@@ -303,8 +277,8 @@ export class FactsRepository {
             body,
             origin,
             confidence,
-            input.taskId ?? null,
-            input.supersedes ?? null,
+            taskId ?? null,
+            supersedes ?? null,
             validFrom,
             validTo,
             subject,
@@ -313,7 +287,7 @@ export class FactsRepository {
             environment,
             at,
           )
-        for (const link of input.links ?? []) {
+        for (const link of links ?? []) {
           this.graph.link(`fact:${ref}`, link.rel, link.dst)
         }
         const created = this.findRef(ref)
@@ -631,24 +605,17 @@ export class FactsRepository {
 
   private appendEvent(action: FactEventAction, ref: string, args: FactEventArgs): FactEvent {
     this.get(ref)
-    const note = assertRequiredNote(args.note, 'note')
-    const origin = assertOrigin(args.origin ?? 'agent')
-    const targetRef = args.targetRef === undefined ? null : args.targetRef.trim()
-    if (targetRef !== null) {
-      if (targetRef.length === 0) {
-        throw new HarnessError('invalid', 'targetRef must be a non-empty fact ref')
-      }
-      if (targetRef === ref) {
-        throw new HarnessError('invalid', 'an event target cannot be the fact itself')
-      }
-      if (this.findRef(targetRef) === null) {
-        throw new HarnessError('not-found', `fact "${targetRef}" does not exist`)
-      }
+    const { note, origin, targetRef, environment } = validateFactEventInput({
+      action,
+      ref,
+      note: args.note,
+      origin: args.origin,
+      targetRef: args.targetRef,
+      environment: args.environment,
+    })
+    if (targetRef !== null && this.findRef(targetRef) === null) {
+      throw new HarnessError('not-found', `fact "${targetRef}" does not exist`)
     }
-    if (action === 'supersede' && targetRef === null) {
-      throw new HarnessError('invalid', 'supersede events require a successor targetRef')
-    }
-    const environment = normalizeConflictField(args.environment, 'environment')
     const at = nowIso()
     const result = this.db
       .prepare(
@@ -983,11 +950,11 @@ export class FactsRepository {
     }
     if (filter.kind !== undefined) {
       clauses.push('kind = ?')
-      params.push(assertKind(filter.kind))
+      params.push(validateFactKind(filter.kind))
     }
     if (filter.origin !== undefined) {
       clauses.push('origin = ?')
-      params.push(assertOrigin(filter.origin))
+      params.push(validateFactOrigin(filter.origin))
     }
     if (filter.taskId !== undefined) {
       clauses.push('task_id = ?')
@@ -1327,63 +1294,6 @@ function intervalsOverlap(left: FactMetaRow, right: FactMetaRow): boolean {
   const rightBeforeLeftEnd =
     right.valid_from === null || left.valid_to === null || right.valid_from <= left.valid_to
   return leftBeforeRightEnd && rightBeforeLeftEnd
-}
-
-export function normalizeConflictField(value: string | undefined, label: string): string | null {
-  if (value === undefined) return null
-  const trimmed = value.trim()
-  if (trimmed.length === 0) return null
-  assertMaxLength(trimmed, label, MAX_FACT_CONFLICT_FIELD_LENGTH)
-  const normalized = trimmed.normalize('NFKC').toLowerCase().replace(/\s+/g, ' ')
-  if (normalized.length === 0) return null
-  return normalized
-}
-
-function assertRequiredNote(value: string | undefined, label: string): string {
-  if (value === undefined) throw new HarnessError('invalid', `${label} is required`)
-  const trimmed = value.trim()
-  if (trimmed.length === 0) throw new HarnessError('invalid', `${label} must be non-empty`)
-  assertMaxLength(trimmed, label, MAX_FACT_NOTE_LENGTH)
-  return trimmed
-}
-
-function isFactKind(value: string): value is FactKind {
-  return FACT_KINDS.includes(value as FactKind)
-}
-
-function isFactOrigin(value: string): value is FactOrigin {
-  return FACT_ORIGINS.includes(value as FactOrigin)
-}
-
-function assertKind(value: string): FactKind {
-  if (!isFactKind(value)) {
-    throw new HarnessError('invalid', `kind must be one of ${FACT_KINDS.join(', ')}`)
-  }
-  return value
-}
-
-function assertOrigin(value: string): FactOrigin {
-  if (!isFactOrigin(value)) {
-    throw new HarnessError('invalid', `origin must be one of ${FACT_ORIGINS.join(', ')}`)
-  }
-  return value
-}
-
-function assertConfidence(value: number): number {
-  if (typeof value !== 'number' || Number.isNaN(value) || value < 0 || value > 1) {
-    throw new HarnessError('invalid', 'confidence must be a number between 0 and 1')
-  }
-  return value
-}
-
-function assertDate(value: string | undefined, label: string): string | null {
-  if (value === undefined) return null
-  const trimmed = value.trim()
-  if (trimmed.length === 0) return null
-  if (!LOG_DATE_PATTERN.test(trimmed)) {
-    throw new HarnessError('invalid', `${label} must be an ISO date (YYYY-MM-DD)`)
-  }
-  return trimmed
 }
 
 function clampLimit(limit: number | undefined, max = 200): number {

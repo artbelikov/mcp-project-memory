@@ -1,20 +1,32 @@
 import { createHash } from 'node:crypto'
 import { HarnessError } from './errors.js'
 
+export {
+  assertMaxLength,
+  assertString,
+  FACT_REF_PATTERN,
+  jsonByteLength,
+  LOG_DATE_PATTERN,
+  MAX_FACT_BODY_LENGTH,
+  MAX_FACT_CONFLICT_FIELD_LENGTH,
+  MAX_FACT_NOTE_LENGTH,
+  MAX_FACT_TITLE_LENGTH,
+  previewText,
+  truncate,
+} from './rules.js'
+
 export function hashSpec(spec: string): string {
   return createHash('sha256').update(spec, 'utf8').digest('hex')
 }
 
 export const TASK_REF_PATTERN = /^T(\d{1,4})$/
 export const DECISION_REF_PATTERN = /^D(\d{1,4})$/
-export const FACT_REF_PATTERN = /^F(\d{1,6})$/
 export const REVIEW_REF_PATTERN = /^CR(\d{1,4})$/
 export const REQUIREMENT_REF_PATTERN = /^R(\d{1,9})$/
 export const CRITERION_REF_PATTERN = /^AC(\d{1,9})$/
 export const TASK_ID_PATTERN = /^(T\d{1,4}|[a-z][a-z0-9-]{0,47})$/
 export const HANDOFF_SECTION_PATTERN = /^[a-zA-Z0-9][a-zA-Z0-9 ./-]{0,47}$/
 export const PLAN_SECTION_ID_PATTERN = /^[a-z0-9][a-z0-9._-]{0,63}$/
-export const LOG_DATE_PATTERN = /^\d{4}-\d{2}-\d{2}$/
 export const ENTITY_NAME_PATTERN = /^[a-z0-9][a-z0-9 ._/-]{0,119}$/
 export const LINK_REL_PATTERN = /^[a-z][a-z0-9-]{0,39}$/
 export const NODE_REF_PATTERN = /^(fact|decision|task|plan|entity):(.+)$/
@@ -31,10 +43,6 @@ export const MAX_SECTION_ID_LENGTH = 64
 export const MAX_SECTION_TITLE_LENGTH = 120
 export const MAX_SECTION_CONTENT_LENGTH = 50_000
 export const MAX_SEARCH_QUERY_LENGTH = 120
-export const MAX_FACT_TITLE_LENGTH = 160
-export const MAX_FACT_BODY_LENGTH = 8_000
-export const MAX_FACT_NOTE_LENGTH = 200
-export const MAX_FACT_CONFLICT_FIELD_LENGTH = 200
 export const MAX_ENTITY_NAME_LENGTH = 120
 export const MAX_LINK_REL_LENGTH = 40
 export const MAX_NEIGHBOURHOOD_DEPTH = 5
@@ -94,24 +102,6 @@ export function decodeCursor(raw: string, label = 'cursor'): Record<string, unkn
   return record
 }
 
-export function previewText(text: string, maxChars: number): { text: string; truncated: boolean } {
-  const characters = Array.from(text)
-  if (characters.length <= maxChars) return { text, truncated: false }
-  if (maxChars <= 0) return { text: '', truncated: true }
-  if (maxChars === 1) return { text: '…', truncated: true }
-  return {
-    text: `${characters
-      .slice(0, maxChars - 1)
-      .join('')
-      .trimEnd()}…`,
-    truncated: true,
-  }
-}
-
-export function jsonByteLength(value: unknown): number {
-  return Buffer.byteLength(JSON.stringify(value, null, 2), 'utf8')
-}
-
 export function nowIso(): string {
   return new Date().toISOString()
 }
@@ -149,35 +139,6 @@ export function nextNumberIn(values: readonly string[], pattern: RegExp, floor =
     }
   }
   return greatest + 1
-}
-
-export function truncate(text: string, maxLength: number): string {
-  const characters = Array.from(text)
-  if (characters.length <= maxLength) return text
-  if (maxLength <= 0) return ''
-  if (maxLength === 1) return '…'
-  return `${characters
-    .slice(0, maxLength - 1)
-    .join('')
-    .trimEnd()}…`
-}
-
-export function assertMaxLength(value: string, label: string, maxLength: number): void {
-  if (value.length > maxLength) {
-    throw new HarnessError(
-      'invalid',
-      `${label} is ${value.length} characters; limit ${maxLength} (over by ${value.length - maxLength})`,
-    )
-  }
-}
-
-export function assertString(value: unknown, label: string, maxLength: number): string {
-  if (typeof value !== 'string' || value.trim().length === 0) {
-    throw new HarnessError('invalid', `${label} must be a non-empty string`)
-  }
-  const trimmed = value.trim()
-  assertMaxLength(trimmed, label, maxLength)
-  return trimmed
 }
 
 export function matchesAll(haystack: string, needles: readonly string[]): boolean {

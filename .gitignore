@@ -4,5 +4,7 @@ ui/dist/
 ui/node_modules/
 data/
 coverage/
+artifacts/
+*.tgz
 *.tsbuildinfo
 *.log

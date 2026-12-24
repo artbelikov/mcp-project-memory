@@ -356,6 +356,22 @@ If you intentionally change the MCP interface, update the [contract snapshots](t
 - **Work-planning skill:** `pnpm skill:install` installs the [bundled skill](skill/work-planning/SKILL.md) into the shared `~/.agents/skills` directory used by the Skills CLI and agents that read the universal skills location. Pass `--dest <dir>` or set `AGENTS_SKILLS_DIR` to install to an agent-specific skills directory instead. Run `pnpm skill:check` to compare the installed copy with the repository; pass the same `--dest` or environment variable when checking a custom location. The personal preferences in [rules](rules) aren't required to run the server.
 - **Oracle review:** `pnpm oracle:fetch` retrieves pinned, digest-verified guidance for comparing behavior against an independent model. Use `--offline` to require a cached copy or `--refresh` to download it again. Record the result as review evidence, not a substitute for the required review.
 
+## Public rules entry
+
+The package exposes one typed, side-effect-free entry for reusable rules: `mcp-project-memory/rules` (compiled to `dist/rules.js` with `dist/rules.d.ts` declarations). Importing it loads no SQLite, MCP SDK, filesystem or environment state, and starts no stdio server. The local MCP server uses the same module for fact validation and response budgeting.
+
+Fact validation exports: `validateFactAppendInput`, `checkFactAppendInput`, `validateFactEventInput`, `checkFactEventInput`, `validateFactRef`, `checkFactRef`, `validateFactKind`, `validateFactOrigin`, `isFactKind`, `isFactOrigin`, `normalizeConflictField`, constants `FACT_KINDS`, `FACT_ORIGINS`, `FACT_EVENT_ACTIONS`, `FACT_REF_PATTERN`, `LOG_DATE_PATTERN`, `MAX_FACT_TITLE_LENGTH`, `MAX_FACT_BODY_LENGTH`, `MAX_FACT_NOTE_LENGTH`, `MAX_FACT_CONFLICT_FIELD_LENGTH`, and types `FactAppendInput`, `ValidatedFactAppend`, `FactEventInput`, `ValidatedFactEvent`, `FactKind`, `FactOrigin`, `FactEventAction`, `FactLinkInput`, `FactRuleError`, `RuleResult`.
+
+Response budgeting exports: `buildBoundedPage`, `buildLatestPage`, `enforceBudget`, `truncateUtf8`, `utf8Bytes`, `jsonByteLength`, `previewText`, `truncate`, `previewTaskFields`, `summarizePreview`, `PROTECTED_STRING_KEYS`, `OVERVIEW_MAX_BYTES`, `TASK_PAGE_MAX_BYTES`, `TASK_NEXT_MAX_BYTES`, `SEARCH_MAX_BYTES`, `LIST_PAGE_MAX_BYTES`, and types `BoundedPage`, `BudgetTrimPlan`, `BudgetArrayPlan`.
+
+Validation contract:
+
+- `validate*` functions throw `HarnessError` with code `invalid` and the same messages the MCP server returns.
+- `check*` functions never throw; they return `{ ok: true, value }` or `{ ok: false, error: { code: 'invalid', field, message } }`. `field` names the violated input field (`title`, `body`, `kind`, `origin`, `confidence`, `validFrom`, `validTo`, `subject`, `attribute`, `value`, `environment`, `note`, `targetRef`, `supersedes`, `taskId`, `links`, or `ref`).
+- Valid fact fixtures: `kind` in `gotcha|api-fact|insight|note`, non-empty `title` up to 160 characters, non-empty `body` up to 8000 characters, optional `origin` in `user|agent` (default `agent`), `confidence` between 0 and 1 (default 1), ISO `YYYY-MM-DD` `validFrom`/`validTo` with `validFrom <= validTo`, `subject`/`attribute`/`value` either all provided or all absent, `environment` only with that triple, and conflict fields and event `note` up to 200 characters. Invalid fixtures are rejected with the structured error shape above, for example an empty title has field `title`, an over-limit note has field `note`, and a malformed fact reference has field `ref`, `supersedes` or `targetRef`.
+
+The packed tarball produced by `pnpm build` and `pnpm pack` is the distribution artifact. `private: true` keeps the package off public registries while still allowing installation from the tarball.
+
 ## Contributing and feedback
 
 Feedback and beta testing are welcome. If you try this on a real project, please [open an issue](https://github.com/artbelikov/mcp-project-memory/issues) with:
