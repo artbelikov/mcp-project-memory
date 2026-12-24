@@ -21,9 +21,9 @@ Watch the 86-second synthetic walkthrough: [demo.mp4](docs/assets/demo.mp4) with
 
 _Overview of a synthetic project: the current handoff, completed work, recent decision, fact health, and session log are visible in one place._
 
-[![Project Memory Viewer task detail for synthetic task T1 marked DONE, showing readiness, verified review CR1, can complete yes, and a recorded node --version check](docs/assets/task-review-evidence.png)](docs/assets/task-review-evidence.png)
+[![Project Memory Viewer task detail for synthetic task T1 marked DONE, showing the readiness command node --version and review summary CR1 verified with can complete yes](docs/assets/task-review-evidence.png)](docs/assets/task-review-evidence.png)
 
-_Task detail: readiness, review evidence, recorded checks, and the completion gate for the synthetic task._
+_Task detail: readiness and review summary for the synthetic task; the recorded check and completion gate are shown in the demo video._
 
 </details>
 
@@ -35,7 +35,7 @@ Choose a prebuilt Docker image after publication, a local Docker build, or a Nod
 
 ### Prebuilt Docker image (candidate; staged until release)
 
-> **Release status (2026-12-24):** The versioned image and digest for `0.3.0` are staged for release and are **not yet published**. Until they are published, use [Build locally with Docker](#build-locally-with-docker) or [Node.js from source](#nodejs-from-source). After publication, make this the default path and replace this notice. The configuration below is the intended build-free install once the release is live.
+> **Release status (2026-12-24):** The versioned image tag and publish workflow for `0.3.0` are staged for release; the image is **not yet published** and its digest will be recorded when it is. Until publication, use [Build locally with Docker](#build-locally-with-docker) or [Node.js from source](#nodejs-from-source). After publication, make this the default path, replace this notice, and optionally pin the recorded digest. The configuration below is the intended build-free install once the release is live.
 
 ```json
 {
@@ -360,7 +360,7 @@ If you intentionally change the MCP interface, update the [contract snapshots](t
 
 The package exposes one typed, side-effect-free entry for reusable rules: `mcp-project-memory/rules` (compiled to `dist/rules.js` with `dist/rules.d.ts` declarations). Importing it loads no SQLite, MCP SDK, filesystem or environment state, and starts no stdio server. The local MCP server uses the same module for fact validation and response budgeting.
 
-Fact validation exports: `validateFactAppendInput`, `checkFactAppendInput`, `validateFactEventInput`, `checkFactEventInput`, `validateFactRef`, `checkFactRef`, `validateFactKind`, `validateFactOrigin`, `isFactKind`, `isFactOrigin`, `normalizeConflictField`, constants `FACT_KINDS`, `FACT_ORIGINS`, `FACT_EVENT_ACTIONS`, `FACT_REF_PATTERN`, `LOG_DATE_PATTERN`, `MAX_FACT_TITLE_LENGTH`, `MAX_FACT_BODY_LENGTH`, `MAX_FACT_NOTE_LENGTH`, `MAX_FACT_CONFLICT_FIELD_LENGTH`, and types `FactAppendInput`, `ValidatedFactAppend`, `FactEventInput`, `ValidatedFactEvent`, `FactKind`, `FactOrigin`, `FactEventAction`, `FactLinkInput`, `FactRuleError`, `RuleResult`.
+Fact validation exports: `validateFactAppendInput`, `checkFactAppendInput`, `validateFactEventInput`, `checkFactEventInput`, `validateFactRef`, `checkFactRef`, `validateFactKind`, `validateFactOrigin`, `assertMaxLength`, `assertString`, `isFactKind`, `isFactOrigin`, `normalizeConflictField`, constants `FACT_KINDS`, `FACT_ORIGINS`, `FACT_EVENT_ACTIONS`, `FACT_REF_PATTERN`, `LOG_DATE_PATTERN`, `MAX_FACT_TITLE_LENGTH`, `MAX_FACT_BODY_LENGTH`, `MAX_FACT_NOTE_LENGTH`, `MAX_FACT_CONFLICT_FIELD_LENGTH`, and types `FactAppendInput`, `ValidatedFactAppend`, `FactEventInput`, `ValidatedFactEvent`, `FactKind`, `FactOrigin`, `FactEventAction`, `FactLinkInput`, `FactRuleError`, `RuleResult`.
 
 Response budgeting exports: `buildBoundedPage`, `buildLatestPage`, `enforceBudget`, `truncateUtf8`, `utf8Bytes`, `jsonByteLength`, `previewText`, `truncate`, `previewTaskFields`, `summarizePreview`, `PROTECTED_STRING_KEYS`, `OVERVIEW_MAX_BYTES`, `TASK_PAGE_MAX_BYTES`, `TASK_NEXT_MAX_BYTES`, `SEARCH_MAX_BYTES`, `LIST_PAGE_MAX_BYTES`, and types `BoundedPage`, `BudgetTrimPlan`, `BudgetArrayPlan`.
 

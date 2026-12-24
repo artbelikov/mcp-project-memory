@@ -14,6 +14,7 @@ COPY ui/package.json ./ui/package.json
 RUN corepack enable && CI=true pnpm install --frozen-lockfile --prod --filter mcp-project-memory
 
 FROM node:22-bookworm-slim
+LABEL io.modelcontextprotocol.server.name="io.github.artbelikov/mcp-project-memory"
 ENV NODE_ENV=production DATA_DIR=/data
 WORKDIR /app
 COPY LICENSE ./LICENSE

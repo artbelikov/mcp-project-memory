@@ -73,7 +73,7 @@ jobs:
           test "$(docker run --rm --entrypoint node mcp-project-memory:release-check -p "require('./package.json').license")" = "MIT"
           docker run --rm --entrypoint test mcp-project-memory:release-check -f /app/LICENSE
           docker run --rm --entrypoint sh mcp-project-memory:release-check -c 'test ! -e /app/ui && test ! -e /app/test && test ! -e /app/data'
-          if docker run --rm --entrypoint grep mcp-project-memory:release-check -R -n -E 'yahoo-scraper|WebstormProjects' /app/package.json /app/dist; then
+          if docker run --rm --entrypoint grep mcp-project-memory:release-check -R -n -E '(^|[^[:alnum:]_])[A-Za-z]:[\\/]|/Users/|/home/|AppData[\\/]' /app/package.json /app/dist; then
             echo 'machine-local path found in image' >&2
             exit 1
           fi
