@@ -207,15 +207,6 @@ export async function runViewerCli(options: ViewerCliRunOptions = {}): Promise<n
     dbPath: parsed.databasePath,
     assetDir,
   }
-  stdout(handle.url)
-  if (!parsed.noOpen) {
-    try {
-      const opened = openBrowser(handle.url)
-      void Promise.resolve(opened).catch(reportOpenFailure(handle.url))
-    } catch (error) {
-      reportOpenFailure(handle.url)(error)
-    }
-  }
 
   const externalSignal = options.signal
   let resolveStop: () => void = () => {}
@@ -236,8 +227,17 @@ export async function runViewerCli(options: ViewerCliRunOptions = {}): Promise<n
     process.once('SIGINT', onSigint)
     process.once('SIGTERM', onSigterm)
   }
-  options.onReady?.(ready)
   try {
+    stdout(handle.url)
+    if (!parsed.noOpen) {
+      try {
+        const opened = openBrowser(handle.url)
+        void Promise.resolve(opened).catch(reportOpenFailure(handle.url))
+      } catch (error) {
+        reportOpenFailure(handle.url)(error)
+      }
+    }
+    options.onReady?.(ready)
     await stopped
     return 0
   } finally {
