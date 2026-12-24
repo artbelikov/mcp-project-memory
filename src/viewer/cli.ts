@@ -216,7 +216,6 @@ export async function runViewerCli(options: ViewerCliRunOptions = {}): Promise<n
       reportOpenFailure(handle.url)(error)
     }
   }
-  options.onReady?.(ready)
 
   const externalSignal = options.signal
   let resolveStop: () => void = () => {}
@@ -237,6 +236,7 @@ export async function runViewerCli(options: ViewerCliRunOptions = {}): Promise<n
     process.once('SIGINT', onSigint)
     process.once('SIGTERM', onSigterm)
   }
+  options.onReady?.(ready)
   try {
     await stopped
     return 0

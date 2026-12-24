@@ -25,8 +25,9 @@ describe('resolveConfig', () => {
   it('resolves a relative DATA_DIR against cwd and honors absolute paths', () => {
     const relative = resolveConfig({ DATA_DIR: 'state/db' }, CWD)
     expect(relative.dataDir).toBe(path.join(CWD, 'state', 'db'))
-    const absolute = resolveConfig({ DATA_DIR: 'D:/absolute/path' }, CWD)
-    expect(absolute.dataDir).toBe('D:/absolute/path')
+    const absolutePath = path.resolve(CWD, '..', 'external-state')
+    const absolute = resolveConfig({ DATA_DIR: absolutePath }, CWD)
+    expect(absolute.dataDir).toBe(absolutePath)
   })
 
   it('falls back to ./data when DATA_DIR is blank', () => {
