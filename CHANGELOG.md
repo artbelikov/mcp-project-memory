@@ -133,6 +133,7 @@ and the project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.
 
 ### Changed
 
+- **Agent-agnostic skill installation**: `pnpm skill:install` and `pnpm skill:check` target the shared `~/.agents/skills` directory by default and accept `--dest <dir>` or `AGENTS_SKILLS_DIR` for custom locations, replacing the Kilo-specific `~/.kilocode/skills` default and `KILO_SKILLS_DIR` variable; missing `--dest`/`--source` values now fail with exit code 2.
 - Dump schema version is 12 (migrations 10, 11 and 12); contract tests, migration fixtures
   and stdio/overview version assertions are updated. `fact_search` results carry truncated
   body previews plus pagination metadata; legacy `limit`/`offset` still works alongside

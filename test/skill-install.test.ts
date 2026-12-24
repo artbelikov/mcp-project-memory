@@ -12,12 +12,12 @@ const skillRoot = path.join(repoRoot, 'skill', 'work-planning')
 
 type RunResult = { code: number; stdout: string; stderr: string }
 
-function run(args: string[]): Promise<RunResult> {
+function run(args: string[], env?: NodeJS.ProcessEnv): Promise<RunResult> {
   return new Promise((resolve) => {
     execFile(
       process.execPath,
       [scriptPath, ...args],
-      { encoding: 'utf8' },
+      { encoding: 'utf8', env: env ?? process.env },
       (error, stdout, stderr) => {
         const code = error === null ? 0 : typeof error.code === 'number' ? error.code : 1
         resolve({ code, stdout, stderr })
@@ -63,6 +63,38 @@ describe('skill install', () => {
     expect(checked.code).toBe(0)
     expect(checked.stdout).toContain('[OK] in sync')
     expect(checked.stdout).toContain('frontmatter validated')
+  })
+
+  it('installs into the shared ~/.agents/skills directory by default', async () => {
+    const home = await tempDir('skill-home-')
+    const env: NodeJS.ProcessEnv = { ...process.env, HOME: home, USERPROFILE: home }
+    delete env.AGENTS_SKILLS_DIR
+    delete env.KILO_SKILLS_DIR
+    const installed = await run([], env)
+    expect(installed.code).toBe(0)
+    const target = path.join(home, '.agents', 'skills', 'work-planning')
+    expect(installed.stdout).toContain(`[OK] work-planning -> ${target}`)
+    expect(await readFile(path.join(target, 'SKILL.md'), 'utf8')).toContain('name: work-planning')
+    const checked = await run(['--check'], env)
+    expect(checked.code).toBe(0)
+    expect(checked.stdout).toContain('[OK] in sync')
+  })
+
+  it('honors AGENTS_SKILLS_DIR and lets --dest override it', async () => {
+    const envDest = await tempDir('skill-env-dest-')
+    const env = { ...process.env, AGENTS_SKILLS_DIR: envDest }
+    const installed = await run([], env)
+    expect(installed.code).toBe(0)
+    expect(existsSync(path.join(envDest, 'work-planning', 'SKILL.md'))).toBe(true)
+
+    const customDest = await tempDir('skill-custom-dest-')
+    const overridden = await run(['--dest', customDest], env)
+    expect(overridden.code).toBe(0)
+    expect(existsSync(path.join(customDest, 'work-planning', 'SKILL.md'))).toBe(true)
+
+    const missingValue = await run(['--dest'], env)
+    expect(missingValue.code).not.toBe(0)
+    expect(missingValue.stderr).toContain('--dest requires a value')
   })
 
   it('detects stale files in check mode and removes them on staged reinstall', async () => {

@@ -275,5 +275,5 @@ If you intentionally change the MCP interface, update the [contract snapshots](t
 
 ### Optional tools
 
-- **Work-planning skill:** `pnpm skill:install` installs the [bundled skill](skill/work-planning/SKILL.md) under `~/.kilocode/skills`. Run `pnpm skill:check` to compare the installed copy with the repository. The personal preferences in [rules](rules) aren't required to run the server.
+- **Work-planning skill:** `pnpm skill:install` installs the [bundled skill](skill/work-planning/SKILL.md) into the shared `~/.agents/skills` directory used by the Skills CLI and agents that read the universal skills location. Pass `--dest <dir>` or set `AGENTS_SKILLS_DIR` to install to an agent-specific skills directory instead. Run `pnpm skill:check` to compare the installed copy with the repository; pass the same `--dest` or environment variable when checking a custom location. The personal preferences in [rules](rules) aren't required to run the server.
 - **Oracle review:** `pnpm oracle:fetch` retrieves pinned, digest-verified guidance for comparing behavior against an independent model. Use `--offline` to require a cached copy or `--refresh` to download it again. Record the result as review evidence, not a substitute for the required review.

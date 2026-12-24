@@ -20,13 +20,19 @@ const args = process.argv.slice(2)
 const checkOnly = args.includes('--check')
 function argument(name) {
   const index = args.indexOf(name)
-  return index === -1 ? undefined : args[index + 1]
+  if (index === -1) return undefined
+  const value = args[index + 1]
+  if (value === undefined || value.startsWith('--')) {
+    console.error(`[FAIL] ${name} requires a value`)
+    process.exit(2)
+  }
+  return value
 }
 const customDest = argument('--dest')
 const customSource = argument('--source')
 const skillRoot = customSource === undefined ? defaultSkillRoot : path.resolve(customSource)
 const skillsDir =
-  customDest ?? process.env.KILO_SKILLS_DIR ?? path.join(homedir(), '.kilocode', 'skills')
+  customDest ?? process.env.AGENTS_SKILLS_DIR ?? path.join(homedir(), '.agents', 'skills')
 
 if (!existsSync(skillRoot)) {
   console.error(`[FAIL] skill source directory does not exist: ${skillRoot}`)
