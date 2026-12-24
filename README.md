@@ -35,7 +35,7 @@ Choose the prebuilt Docker image, a local Docker build, or a Node.js install fro
 
 ### Prebuilt Docker image
 
-> **Release 0.3.0 (2026-12-24):** Published at `ghcr.io/artbelikov/mcp-project-memory:0.3.0` (`linux/amd64`), digest `sha256:f8e2bc15a943f373b78357d4397a07e4424167318420aa1405b2db2f43c2535d`. The configuration below pins that digest; the tag is mutable, while the digest is the reproducible reference. It was verified by anonymous pull and a fresh-container MCP persistence/isolation smoke. See the [v0.3.0 release notes](https://github.com/artbelikov/mcp-project-memory/releases/tag/v0.3.0).
+> **Release 0.3.0 (2026-12-24):** Published at `ghcr.io/artbelikov/mcp-project-memory:0.3.0` (`linux/amd64`), digest `sha256:0d72d8038983ed13a3f6ff63434fd6266795631f57d02ffcfb6587cabbb222dd`. The configuration below pins that digest; the tag is mutable, while the digest is the reproducible reference. It was verified by anonymous pull and a fresh-container MCP persistence/isolation smoke. See the [v0.3.0 release notes](https://github.com/artbelikov/mcp-project-memory/releases/tag/v0.3.0).
 
 ```json
 {
@@ -48,7 +48,7 @@ Choose the prebuilt Docker image, a local Docker build, or a Node.js install fro
         "--rm",
         "-v",
         "mcp-project-memory-my-app:/data",
-        "ghcr.io/artbelikov/mcp-project-memory:0.3.0@sha256:f8e2bc15a943f373b78357d4397a07e4424167318420aa1405b2db2f43c2535d"
+        "ghcr.io/artbelikov/mcp-project-memory:0.3.0@sha256:0d72d8038983ed13a3f6ff63434fd6266795631f57d02ffcfb6587cabbb222dd"
       ]
     }
   }
