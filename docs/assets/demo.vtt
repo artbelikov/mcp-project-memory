@@ -1,0 +1,94 @@
+WEBVTT
+
+00:00:00.000 --> 00:00:02.400
+Synthetic demo: fresh resume and strict completion gates.
+
+00:00:02.400 --> 00:00:04.500
+Recorded outputs plus real viewer screenshots.
+
+00:00:04.500 --> 00:00:06.800
+Process A writes synthetic state over MCP stdio.
+
+00:00:06.800 --> 00:00:09.200
+Adds note F1, next-up handoff and decision D1.
+
+00:00:09.200 --> 00:00:12.500
+Session log #1 is written; Process A closes.
+
+00:00:12.500 --> 00:00:15.000
+Process B starts fresh on the same DATA_DIR.
+
+00:00:15.000 --> 00:00:17.600
+Resume returns the same project ID; gates stay strict.
+
+00:00:17.600 --> 00:00:20.000
+It recovers handoff next-up and decision D1.
+
+00:00:20.000 --> 00:00:23.500
+fact_search finds marker T54_SYNTHETIC_NOTE_8f2c as F1.
+
+00:00:23.500 --> 00:00:26.000
+Two stores share the working directory.
+
+00:00:26.000 --> 00:00:29.500
+data-a has F1, D1 and T1; data-b is empty with a new project ID.
+
+00:00:29.500 --> 00:00:32.000
+Task T1 created; readiness promises node --version.
+
+00:00:32.000 --> 00:00:36.500
+T1 moves in-progress and review CR1 opens in hunting phase.
+
+00:00:36.500 --> 00:00:39.600
+Completing T1 is rejected: review CR1 is still hunting.
+
+00:00:39.600 --> 00:00:42.300
+Closing CR1 is rejected: no checks recorded in round 1.
+
+00:00:42.300 --> 00:00:45.500
+Strict gates refuse completion without check evidence.
+
+00:00:45.500 --> 00:00:48.200
+Actual node --version check outputs v22.22.2, exit code 0.
+
+00:00:48.200 --> 00:00:51.900
+review_check records the check; done is refused until CR1 closes.
+
+00:00:51.900 --> 00:00:54.600
+Coverage is clean; CR1 closes verified, and T1 becomes done.
+
+00:00:54.600 --> 00:00:58.000
+review_get confirms gate.canComplete: true with no blockers.
+
+00:00:58.000 --> 00:01:00.200
+Read-only viewer opens the same synthetic store.
+
+00:01:00.200 --> 00:01:02.800
+Overview shows T1 DONE and one verified review.
+
+00:01:02.800 --> 00:01:05.500
+Scrolling shows handoff next-up, fact F1 and decision D1.
+
+00:01:05.500 --> 00:01:07.000
+Left panel marks session log entry #1.
+
+00:01:07.000 --> 00:01:09.700
+Task detail shows T1 is DONE.
+
+00:01:09.700 --> 00:01:12.500
+Review summary: CR1 VERIFIED, no findings, can complete.
+
+00:01:12.500 --> 00:01:15.700
+Recorded check passes; coverage is clean, though its narrow badge is clipped.
+
+00:01:15.700 --> 00:01:18.500
+Completion gate: CAN COMPLETE with zero blockers.
+
+00:01:18.500 --> 00:01:21.200
+Proven: fresh resume, DATA_DIR isolation and strict gates.
+
+00:01:21.200 --> 00:01:23.600
+Blocked until actual check and verified review; T1 DONE in viewer.
+
+00:01:23.600 --> 00:01:26.500
+Limits: synthetic data, SDK stdio client, viewer defaults; no GUI client.

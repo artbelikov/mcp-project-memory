@@ -13,6 +13,8 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
       - name: Set up Node.js
         uses: actions/setup-node@v4
         with:
@@ -39,3 +41,40 @@ jobs:
         run: pnpm build
       - name: Test
         run: pnpm test
+
+  docker:
+    needs: verify
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Build image
+        run: docker build -t mcp-project-memory:ci .
+      - name: Verify image contents and license
+        run: |
+          test "$(docker run --rm --entrypoint node mcp-project-memory:ci -p "require('./package.json').license")" = "MIT"
+          docker run --rm --entrypoint test mcp-project-memory:ci -f /app/LICENSE
+          docker run --rm --entrypoint sh mcp-project-memory:ci -c 'test ! -e /app/ui && test ! -e /app/test && test ! -e /app/data'
+          if docker run --rm --entrypoint grep mcp-project-memory:ci -R -n -E 'yahoo-scraper|WebstormProjects' /app/package.json /app/dist; then
+            echo 'machine-local path found in image' >&2
+            exit 1
+          fi
+      - name: Verify MCP stdio in container
+        run: |
+          set -euo pipefail
+          volume="mpm-ci-data-${{ github.run_id }}-${{ github.run_attempt }}"
+          log="$RUNNER_TEMP/mpm-ci-stdio.log"
+          cleanup() {
+            docker volume rm -f "$volume" >/dev/null 2>&1 || true
+          }
+          trap cleanup EXIT
+          docker volume create "$volume" >/dev/null
+          {
+            printf '%s\n' '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"ci","version":"0"}}}'
+            printf '%s\n' '{"jsonrpc":"2.0","method":"notifications/initialized"}'
+            printf '%s\n' '{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"task_create","arguments":{"title":"ci smoke","spec":"AC: container stdio works"}}}'
+          } | docker run -i --rm -v "$volume:/data" mcp-project-memory:ci | tee "$log"
+          grep -q '"name":"project-memory"' "$log"
+          grep -q '"id":2' "$log"

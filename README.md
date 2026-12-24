@@ -1,43 +1,91 @@
 # mcp-project-memory
 
-Give your AI coding assistant a place to remember **what changed, why it changed, and what to do next**. When you start a new chat, your assistant can pick up the last handoff, find decisions about the code it's about to edit, and see which tasks are ready.
+**Project memory for AI coding agents that can resume work across sessions, models, and parallel agents.**
 
-This [Model Context Protocol (MCP)](https://modelcontextprotocol.io/) server runs locally over standard input and output (stdio). It stores each project's memory in a SQLite database. You don't need a separate database server, search service, or embedding API.
+New chats lose the reasons behind a codebase. `mcp-project-memory` is a local [Model Context Protocol (MCP)](https://modelcontextprotocol.io/) server that keeps each project's handoffs, decisions, facts, plans, tasks, dependencies, readiness notes, and review evidence in one SQLite database. The next session can pick up where the last one stopped, understand why a choice was made, and see what still needs evidence before work is marked done.
 
-The assistant records information through MCP tools. The server doesn't automatically capture chats, scan your repository, or run tests.
+It runs locally over standard input and output (stdio). No separate database server, search service, embedding API, cloud account, or telemetry is required.
 
-[Quick start](#quick-start) | [First session](#first-session) | [Everyday use](#everyday-use) | [Web viewer](#web-viewer) | [Configuration](#configuration) | [Backups](#backups) | [Troubleshooting](#troubleshooting) | [Development](#development)
+The assistant records information through MCP tools. The server does not automatically capture chats, scan your repository, or run tests. In strict mode, readiness and review gates check the evidence your client submits; they do not inspect the Git diff or certify correctness.
+
+[Demo](#demo) | [Quick start](#quick-start) | [First session](#first-session) | [Everyday use](#everyday-use) | [How it compares](#how-it-compares) | [Web viewer](#web-viewer) | [Configuration](#configuration) | [Backups](#backups) | [Troubleshooting](#troubleshooting) | [Contributing](#contributing-and-feedback) | [License](#license) | [Support](#support)
+
+## Demo
+
+Watch the 86-second synthetic walkthrough: [demo.mp4](docs/assets/demo.mp4) with [captions](docs/assets/demo.vtt). It shows a fresh MCP process recovering a handoff and decision, strict mode refusing completion without check evidence, and completion only after a recorded check and verified review. The walkthrough is rendered from the real stdio demo outputs and real viewer screenshots; no GUI MCP client or real project data is shown.
+
+<details>
+<summary>Viewer screenshots from the synthetic demo (click to open full size)</summary>
+
+[![Project Memory Viewer overview showing one completed task, a next-up handoff, fact F1, and decision D1 for a synthetic project](docs/assets/dashboard-overview.png)](docs/assets/dashboard-overview.png)
+
+_Overview of a synthetic project: the current handoff, completed work, recent decision, fact health, and session log are visible in one place._
+
+[![Project Memory Viewer task detail for synthetic task T1 marked DONE, showing readiness, verified review CR1, can complete yes, and a recorded node --version check](docs/assets/task-review-evidence.png)](docs/assets/task-review-evidence.png)
+
+_Task detail: readiness, review evidence, recorded checks, and the completion gate for the synthetic task._
+
+</details>
 
 ## Quick start
 
-Choose **Docker** or **Node.js**. Run the build commands from the root of this repository. Your MCP client will start the server when it connects, so you don't need to keep a terminal open.
+Choose a prebuilt Docker image after publication, a local Docker build, or a Node.js install from source. Your MCP client will start the server when it connects, so you do not need to keep a terminal open.
 
 > **Use a separate volume or data directory for each project.** The examples use `my-app`. Replace it with a stable name for your project. Two clients pointing at the same storage will share tasks, decisions, and handoffs.
 
-### Docker
+### Prebuilt Docker image (candidate; staged until release)
 
-With Docker running, build the image once:
-
-```sh
-docker build -t mcp-project-memory .
-```
-
-Add `project-memory` to your client's MCP configuration. This example uses the `mcpServers` format. If you already have other servers, keep them alongside this entry.
+> **Release status (2026-12-24):** The versioned image and digest for `0.3.0` are staged for release and are **not yet published**. Until they are published, use [Build locally with Docker](#build-locally-with-docker) or [Node.js from source](#nodejs-from-source). After publication, make this the default path and replace this notice. The configuration below is the intended build-free install once the release is live.
 
 ```json
 {
   "mcpServers": {
     "project-memory": {
       "command": "docker",
-      "args": ["run", "-i", "--rm", "-v", "mcp-project-memory-my-app:/data", "mcp-project-memory"]
+      "args": [
+        "run",
+        "-i",
+        "--rm",
+        "-v",
+        "mcp-project-memory-my-app:/data",
+        "ghcr.io/artbelikov/mcp-project-memory:0.3.0"
+      ]
     }
   }
 }
 ```
 
-Docker creates the named volume on first use. `--rm` removes the container when the client disconnects, but the database stays in the volume. To store it in a host directory instead, replace the volume mapping with an absolute path such as `C:/project-memory/my-app:/data`.
+This uses the `mcpServers` configuration format. If you already have other servers, keep them alongside this entry.
 
-### Node.js
+### Build locally with Docker
+
+With Docker running, build the versioned image from the repository root:
+
+```sh
+docker build -t mcp-project-memory:0.3.0 .
+```
+
+```json
+{
+  "mcpServers": {
+    "project-memory": {
+      "command": "docker",
+      "args": [
+        "run",
+        "-i",
+        "--rm",
+        "-v",
+        "mcp-project-memory-my-app:/data",
+        "mcp-project-memory:0.3.0"
+      ]
+    }
+  }
+}
+```
+
+Docker creates the named volume on first use. `--rm` removes the container when the client disconnects, but the database stays in the volume. The image runs as the non-root `node` user (uid/gid `1000`). On Linux, a host bind mount must be writable by uid/gid `1000`; a named volume is the simplest option. To store data in a host directory instead, replace the volume mapping with an absolute path such as `C:/project-memory/my-app:/data`.
+
+### Node.js from source
 
 Use Node.js **22.13 or later** and pnpm (the repository pins the version in [package.json](package.json)).
 
@@ -62,6 +110,8 @@ Point your client at the built server and a writable data directory. Replace bot
 }
 ```
 
+The web viewer is separate from these server configs; see [Web viewer](#web-viewer).
+
 ## First session
 
 Reload your MCP client and check that `project-memory` is connected. Try these requests in order:
@@ -70,7 +120,7 @@ Reload your MCP client and check that `project-memory` is connected. Try these r
 2. **Leave a note.** Ask: "Use `handoff_append` to add 'Check the checkout flow on mobile' to `next-up`." Substitute a real next step if you prefer.
 3. **Verify persistence.** Restart the client, open a new chat, and ask: "Use `session_resume` to tell me where we left off." You should see the same project ID and your note.
 
-If your client supports MCP prompts, `session-start` guides the assistant through resuming work.
+If your client supports MCP prompts, `session-start` guides the assistant through resuming work. To see the readiness and review gates in action, follow the strict workflow in the [demo](#demo) or start with a `development`/`strict` profile.
 
 ## Everyday use
 
@@ -85,6 +135,13 @@ You can ask in plain language. The tool names below help when you want to specif
 | Find what we know about staging and flag conflicting information. | `fact_search`, `fact_get`                 |
 | Update just the deployment section of the plan.                   | `plan_get`, `plan_put`                    |
 | Record what passed and leave the remaining checks for tomorrow.   | `session_close` or `handoff_set`          |
+
+### Example: resume a feature in a fresh chat
+
+1. Ask the assistant to call `session_resume` and confirm the project ID.
+2. Ask it to record a decision with `decision_append`: "Use SQLite FTS5 for search; do not add embeddings yet." It gets a reference such as `D1`.
+3. Start a new chat and ask: "Resume this project, read the current handoff, and explain the search decision before changing `src/search.ts`." The fresh session can call `session_resume` and `decision_get` for `D1` instead of reconstructing the conversation.
+4. For a task that needs enforced evidence, try `HARNESS_PROFILE=strict`: moving a task to `done` is refused until the review is closed with check evidence and the reviewed commit. See [How gates work](#how-gates-work).
 
 ### What to record
 
@@ -110,9 +167,28 @@ With the default profile, or with `development` or `strict`, your assistant can 
 
 For detailed procedures, see [planning](skill/work-planning/references/planning.md), [readiness](skill/work-planning/references/readiness.md), [review](skill/work-planning/references/review.md), and [knowledge management](skill/work-planning/references/knowledge.md).
 
+## How it compares
+
+This is a category comparison as of 2026-12-24, not a head-to-head benchmark. Choose the simplest tool that matches how you want to work.
+
+| Approach                                                                                 | Strength                                                                                                                                                                                                                                                  | Trade-off to plan for                                                                                                                                                     |
+| ---------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Plain Markdown notes                                                                     | Transparent, diffable, portable, and requires no service.                                                                                                                                                                                                 | You supply the structure, dependency queries, handoff/claim state, and any review rules; Markdown export is a view, not an enforcement layer.                             |
+| Built-in assistant memory (for example, Claude Code)                                     | Low-friction repo guidance and auto memory for preferences and corrections. The [Claude Code memory docs](https://code.claude.com/docs/en/memory) describe this as context, loaded up to the first 200 lines or 25 KB of `MEMORY.md` with auto memory on. | Tied to that assistant's setup; not a shared cross-assistant review ledger.                                                                                               |
+| Dependency-aware task graph (for example, [Beads](https://github.com/gastownhall/beads)) | Ready work, dependencies, claims, hash IDs, Dolt-backed sync, and compaction for coding agents.                                                                                                                                                           | Installed CLI/agent setup and its own data model; this project also keeps project knowledge and review evidence beside tasks.                                             |
+| `mcp-project-memory`                                                                     | One local SQLite store for facts, decisions, plans, handoffs, sessions, tasks/dependencies/claims, readiness, and review evidence; optional local viewer.                                                                                                 | Explicit MCP recording, no automatic chat capture; validates submitted evidence only; viewer reads snapshots and writes only on explicit Heal; Docker exposes stdio only. |
+
+### Limits and what it does not do
+
+- The assistant must call the MCP tools. There is no automatic chat capture, repository scan, or test runner, and no mandatory telemetry.
+- In strict mode, gates validate the evidence your client submits. They do not inspect the Git diff, run tests independently, or choose reviewers. They are not a substitute for your own tests, security review, and judgment.
+- The web viewer is a separate local Node command. Its reads are read-only snapshots; **Heal issues** is the only mutation path and applies limited safe repairs. The Docker image exposes only the stdio MCP server; run the viewer from a Node checkout.
+- The demo was exercised with real SDK stdio processes and the viewer HTTP API. No GUI MCP client or second MCP client has been validated by that demo; verify behavior in your own client.
+- This is an actively evolving pre-1.0 project. See [CHANGELOG.md](CHANGELOG.md) for history.
+
 ## Web viewer
 
-The web viewer is an optional browser UI for inspecting a project's SQLite database. Reads are read-only; the only mutation is the explicit **Heal issues** action on the Doctor page. It is a separate deliverable from the stdio MCP server: it runs its own local Node server, requires no MCP client, and is not part of the Docker image or its data volume.
+The web viewer is an optional browser UI for inspecting a project's SQLite database. Reads are read-only; the only mutation is the explicit **Heal issues** action on the Doctor page. It is a separate deliverable from the stdio MCP server: it runs its own local Node server, requires no MCP client, and its browser SPA assets are not included in the Docker image. The image exposes only the stdio MCP server; run the viewer separately from a Node checkout.
 
 ### Build and run
 
@@ -205,6 +281,8 @@ For Node.js, add variables to the server's `env` object. For Docker, insert a pa
 
 ### Choose a profile
 
+Two useful starting points: **`memory`** is the minimal notes-and-planning setup (facts, decisions, plans, handoffs, and log entries; task/session lifecycle changes are read-only), while **`strict`** enforces both readiness and review gates for teams or tasks that require check evidence. `development` lets you manage tasks and reviews with the default gate modes, and `all` exposes everything. Set `HARNESS_PROFILE` in the server's `env` object for Node.js, or add `"-e", "HARNESS_PROFILE=strict"` before the final image name in Docker `args`. Use `overview` after restarting the server to confirm the effective profile and gates.
+
 | Profile          | Best for                       | What's available                                                                                                    |
 | ---------------- | ------------------------------ | ------------------------------------------------------------------------------------------------------------------- |
 | `memory`         | Notes and planning             | Write facts, decisions, plans, handoffs, and log entries. Read tasks and sessions without changing their lifecycle. |
@@ -277,3 +355,24 @@ If you intentionally change the MCP interface, update the [contract snapshots](t
 
 - **Work-planning skill:** `pnpm skill:install` installs the [bundled skill](skill/work-planning/SKILL.md) into the shared `~/.agents/skills` directory used by the Skills CLI and agents that read the universal skills location. Pass `--dest <dir>` or set `AGENTS_SKILLS_DIR` to install to an agent-specific skills directory instead. Run `pnpm skill:check` to compare the installed copy with the repository; pass the same `--dest` or environment variable when checking a custom location. The personal preferences in [rules](rules) aren't required to run the server.
 - **Oracle review:** `pnpm oracle:fetch` retrieves pinned, digest-verified guidance for comparing behavior against an independent model. Use `--offline` to require a cached copy or `--refresh` to download it again. Record the result as review evidence, not a substitute for the required review.
+
+## Contributing and feedback
+
+Feedback and beta testing are welcome. If you try this on a real project, please [open an issue](https://github.com/artbelikov/mcp-project-memory/issues) with:
+
+- your install route (prebuilt Docker, local Docker, or Node.js from source) and client name/version;
+- your OS and Node.js version;
+- the smallest synthetic example and exact command or error that shows the problem;
+- what worked, what broke, and what you would change.
+
+Do not include tokens, secrets, private repository content, or real project databases in an issue. There is no mandatory telemetry. For code contributions, install with `pnpm install --frozen-lockfile`, make focused changes, add or update tests, and run the checks listed under [Development](#development). Contributions are accepted under the MIT license.
+
+## License
+
+MIT © 2026 Artem Belikov. See [LICENSE](LICENSE).
+
+## Support
+
+Support is completely voluntary. If you find this project useful, you can buy me a coffee to help fund ongoing maintenance and compatibility work with MCP clients, Node.js releases, and SQLite versions.
+
+[![ko-fi](https://ko-fi.com/img/githubbutton_sm.svg)](https://ko-fi.com/Q7T02D1PT9)

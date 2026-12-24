@@ -8,3 +8,14 @@ test/
 *.tsbuildinfo
 *.log
 .git
+.github
+.kilo
+.vscode
+.idea
+.env
+.env.*
+*.db
+*.db-wal
+*.db-shm
+*.sqlite
+*.sqlite3

@@ -1,6 +1,7 @@
 {
   "name": "mcp-project-memory",
   "version": "0.3.0",
+  "license": "MIT",
   "private": true,
   "type": "module",
   "description": "Universal AI task and plan execution harness: MCP server over a SQLite store (tasks, dependencies, decisions, session log, handoff, plan, knowledge base) plus the work-planning skill",
@@ -17,7 +18,7 @@
     "test:watch": "vitest",
     "typecheck": "tsc --noEmit",
     "ui": "node dist/viewer.js",
-    "ui:start": "pnpm build && pnpm ui:build && pnpm ui \"e:\\WebstormProjects\\yahoo-scraper\\data\\harness.db\"",
+    "ui:start": "pnpm build && pnpm ui:build && pnpm ui",
     "ui:build": "pnpm --filter project-memory-ui build",
     "ui:dev": "pnpm --filter project-memory-ui dev",
     "ui:test": "pnpm --filter project-memory-ui test",
