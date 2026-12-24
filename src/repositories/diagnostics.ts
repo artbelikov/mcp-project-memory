@@ -677,8 +677,14 @@ function ftsMismatchCheck(db: DatabaseSync): DoctorCheck {
     const extra = indexedIds.filter((id) => !factSet.has(id))
     let contentMismatchDocs: number[] = []
     let parityError: string | null = null
+    let queryOnlyDisabled = false
     try {
       db.exec('PRAGMA temp_store = MEMORY')
+      const queryOnly = db.prepare('PRAGMA query_only').get() as { query_only?: number } | undefined
+      if (queryOnly?.query_only === 1) {
+        db.exec('PRAGMA query_only = OFF')
+        queryOnlyDisabled = true
+      }
       db.exec('DROP TABLE IF EXISTS temp.__doctor_expected_vocab')
       db.exec('DROP TABLE IF EXISTS temp.__doctor_live_vocab')
       db.exec('DROP TABLE IF EXISTS temp.__doctor_expected_fts')
@@ -724,6 +730,13 @@ function ftsMismatchCheck(db: DatabaseSync): DoctorCheck {
         db.exec('DROP TABLE IF EXISTS temp.__doctor_expected_fts')
       } catch {
         void 0
+      }
+      if (queryOnlyDisabled) {
+        try {
+          db.exec('PRAGMA query_only = ON')
+        } catch {
+          void 0
+        }
       }
     }
     const contentMismatches = contentMismatchDocs.length

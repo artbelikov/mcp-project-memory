@@ -17,6 +17,7 @@
     "test:watch": "vitest",
     "typecheck": "tsc --noEmit",
     "ui": "node dist/viewer.js",
+    "ui:start": "pnpm build && pnpm ui:build && pnpm ui \"e:\\WebstormProjects\\yahoo-scraper\\data\\harness.db\"",
     "ui:build": "pnpm --filter project-memory-ui build",
     "ui:dev": "pnpm --filter project-memory-ui dev",
     "ui:test": "pnpm --filter project-memory-ui test",

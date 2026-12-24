@@ -21,3 +21,22 @@ if (typeof window.matchMedia !== 'function') {
     }),
   })
 }
+
+if (typeof window.ResizeObserver !== 'function') {
+  class ResizeObserverStub {
+    observe(): void {}
+    unobserve(): void {}
+    disconnect(): void {}
+  }
+  Object.defineProperty(window, 'ResizeObserver', {
+    writable: true,
+    value: ResizeObserverStub,
+  })
+}
+
+if (typeof window.HTMLElement.prototype.scrollIntoView !== 'function') {
+  Object.defineProperty(window.HTMLElement.prototype, 'scrollIntoView', {
+    writable: true,
+    value: () => {},
+  })
+}

@@ -1,16 +1,13 @@
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http'
-import { basename } from 'node:path'
 import type { DatabaseSync } from 'node:sqlite'
-import { SERVER_VERSION } from '../config.js'
 import { HarnessError } from '../errors.js'
-import { getProjectIdentity } from '../repositories/project.js'
 import {
-  appliedSchemaVersion,
   isSqliteBusyError,
   openViewerSnapshot,
   type ViewerSnapshotOptions,
   validateViewerDatabase,
 } from './database.js'
+import { dispatchViewerApi, isViewerApiPath, isViewerHealPath } from './routes.js'
 import {
   applySecurityHeaders,
   extractViewerToken,
@@ -18,6 +15,8 @@ import {
   tokensMatch,
 } from './security.js'
 import { assertViewerAssets, readViewerAsset } from './static.js'
+
+export type { ViewerHealth } from './shapes.js'
 
 export const VIEWER_HOST = '127.0.0.1'
 export const VIEWER_DEFAULT_PORT = 0
@@ -43,15 +42,6 @@ export type ViewerServerHandle = {
   dbPath: string
   assetDir: string
   close: () => Promise<void>
-}
-
-export type ViewerHealth = {
-  ok: true
-  serverVersion: string
-  schemaVersion: number
-  dbName: string
-  project: { id: string; name: string }
-  readOnly: true
 }
 
 export type ViewerHttpError = {
@@ -136,24 +126,18 @@ function sendError(
   sendJson(req, res, status, envelope, headers)
 }
 
-function readHealth(options: ResolvedServerOptions): ViewerHealth {
-  const snapshotOptions: ViewerSnapshotOptions | undefined =
-    options.busyTimeoutMs === undefined ? undefined : { busyTimeoutMs: options.busyTimeoutMs }
-  const db = options.snapshotOpener(options.dbPath, snapshotOptions)
-  try {
-    const project = getProjectIdentity(db)
-    const schemaVersion = appliedSchemaVersion(db)
-    return {
-      ok: true,
-      serverVersion: SERVER_VERSION,
-      schemaVersion,
-      dbName: basename(options.dbPath),
-      project: { id: project.id, name: project.name },
-      readOnly: true,
-    }
-  } finally {
-    db.close()
+function sendMarkdown(req: IncomingMessage, res: ServerResponse, body: string): void {
+  if (res.headersSent) {
+    res.end()
+    return
   }
+  res.writeHead(200, {
+    'Content-Type': 'text/markdown; charset=utf-8',
+    'Content-Length': Buffer.byteLength(body),
+    'Cache-Control': 'no-store',
+  })
+  if (req.method === 'HEAD') res.end()
+  else res.end(body)
 }
 
 async function handleRequest(
@@ -172,13 +156,23 @@ async function handleRequest(
     sendError(req, res, 403, 'forbidden', 'viewer accepts loopback Host headers only')
     return
   }
-  if (method !== 'GET' && method !== 'HEAD') {
-    sendError(req, res, 405, 'method-not-allowed', 'viewer only supports GET and HEAD', {
-      Allow: 'GET, HEAD',
-    })
+  const healPath = isViewerHealPath(rawPath)
+  const allowedMethods = healPath ? ['POST'] : ['GET', 'HEAD']
+  if (!allowedMethods.includes(method)) {
+    sendError(
+      req,
+      res,
+      405,
+      'method-not-allowed',
+      healPath
+        ? 'the doctor heal endpoint supports POST only'
+        : 'viewer supports GET and HEAD only (POST is limited to /api/doctor/heal)',
+      { Allow: allowedMethods.join(', ') },
+    )
     return
   }
-  const isApiPath = rawPath === '/api' || rawPath.startsWith('/api/')
+  if (method === 'POST') req.resume()
+  const isApiPath = isViewerApiPath(rawPath)
   if (isApiPath) {
     const params = new URLSearchParams(search)
     if (!tokensMatch(options.token, extractViewerToken(req, params))) {
@@ -191,11 +185,13 @@ async function handleRequest(
       )
       return
     }
-    if (rawPath === '/api/health') {
-      sendJson(req, res, 200, readHealth(options))
+    const result = dispatchViewerApi({ path: rawPath, method, search: params }, options)
+    if (result === null) {
+      sendError(req, res, 404, 'not-found', `unknown viewer API endpoint: ${method} ${rawPath}`)
       return
     }
-    sendError(req, res, 404, 'not-found', `unknown viewer API endpoint: ${method} ${rawPath}`)
+    if (result.kind === 'markdown') sendMarkdown(req, res, result.body)
+    else sendJson(req, res, 200, result.body)
     return
   }
   const asset = await readViewerAsset(options.assetDir, rawPath)

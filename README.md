@@ -6,7 +6,7 @@ This [Model Context Protocol (MCP)](https://modelcontextprotocol.io/) server run
 
 The assistant records information through MCP tools. The server doesn't automatically capture chats, scan your repository, or run tests.
 
-[Quick start](#quick-start) | [First session](#first-session) | [Everyday use](#everyday-use) | [Configuration](#configuration) | [Backups](#backups) | [Troubleshooting](#troubleshooting) | [Development](#development)
+[Quick start](#quick-start) | [First session](#first-session) | [Everyday use](#everyday-use) | [Web viewer](#web-viewer) | [Configuration](#configuration) | [Backups](#backups) | [Troubleshooting](#troubleshooting) | [Development](#development)
 
 ## Quick start
 
@@ -109,6 +109,86 @@ With the default profile, or with `development` or `strict`, your assistant can 
 **Working with multiple agents?** `task_claim` reserves a dependency-ready `todo` task for 15 minutes by default. Keep the returned token for protected writes, renew it with `task_renew`, and release it with `task_release`. `session_resume` never claims work. `task_delete` archives a task rather than erasing its history or freeing its ID.
 
 For detailed procedures, see [planning](skill/work-planning/references/planning.md), [readiness](skill/work-planning/references/readiness.md), [review](skill/work-planning/references/review.md), and [knowledge management](skill/work-planning/references/knowledge.md).
+
+## Web viewer
+
+The web viewer is an optional browser UI for inspecting a project's SQLite database. Reads are read-only; the only mutation is the explicit **Heal issues** action on the Doctor page. It is a separate deliverable from the stdio MCP server: it runs its own local Node server, requires no MCP client, and is not part of the Docker image or its data volume.
+
+### Build and run
+
+```sh
+pnpm install --frozen-lockfile
+pnpm build
+pnpm ui:build
+pnpm ui /absolute/path/to/project-memory/my-app/harness.db
+```
+
+`pnpm ui` runs `node dist/viewer.js`. The positional `db-or-dir` accepts a SQLite database file or a directory containing `harness.db`; when omitted, the viewer uses `DATA_DIR` (default `./data`). It binds `127.0.0.1`, picks an ephemeral port unless you pass `--port`, prints `http://127.0.0.1:<port>/?t=<token>`, and opens that URL in your default browser. Each launch generates a new token.
+
+| Command or option     | Purpose                                                                                                      |
+| --------------------- | ------------------------------------------------------------------------------------------------------------ |
+| `pnpm ui <db-or-dir>` | Start the viewer. Equivalent to `node dist/viewer.js <db-or-dir>`.                                           |
+| `--port N`            | Listen on loopback port `N` (default `0`, an ephemeral port).                                                |
+| `--no-open`           | Print the URL without launching the default browser.                                                         |
+| `--help`, `-h`        | Show usage, options, and environment variables.                                                              |
+| `pnpm ui:build`       | Build the React SPA into `ui/dist`.                                                                          |
+| `pnpm ui:dev`         | Run the Vite dev server for the SPA. `/api` is proxied to `VIEWER_ORIGIN` (default `http://127.0.0.1:4317`). |
+| `pnpm ui:test`        | Run the UI workspace Vitest suite.                                                                           |
+
+Set `VIEWER_ASSET_DIR` to serve built SPA assets from a location other than `ui/dist`.
+
+### Security model
+
+- **Loopback only.** The server listens on `127.0.0.1` and rejects non-loopback `Host` headers with `403`. Other machines and browsers on your network cannot reach it.
+- **Per-launch token.** The printed URL contains a random `?t=` token. The SPA stores it in memory, removes it from the address bar, and sends it as `X-Viewer-Token` on `/api` requests. Missing or wrong tokens get `401`.
+- **Restricted HTTP surface.** Only `GET` and `HEAD` are allowed (`405` otherwise), except `POST /api/doctor/heal`, which powers the Doctor page's **Heal issues** button. Responses carry a strict Content Security Policy and other security headers, and no CORS headers are sent. Path traversal attempts return `404`.
+- **Read-only reads, explicit safe repairs.** Every read opens a fresh read-only SQLite snapshot (immutable when no WAL is present, WAL-aware when a non-empty WAL exists) and closes it. The only write is clicking **Heal issues**, which opens the database read-write and applies only safe automatic repairs: clearing expired claim leases, rebuilding the facts FTS index, and advancing a lagging task allocator. Other findings stay in the report with manual recovery guidance. Shutdown closes connections without checkpointing or changing the database or `-wal`/`-shm` sidecars.
+- **Live refresh.** Because each request reads a fresh snapshot, changes committed by another connection appear without restarting the viewer. The UI polls about every 3 seconds and also has a **Refresh** button.
+
+### Screens
+
+| Route                           | What it shows                                                                                                                                                                                                                             |
+| ------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `/`                             | Overview: project ID and name, viewer-default profile and gates, task counts, ready and blocked lists, review and readiness counts, handoff preview, plan summary, fact health, recent decisions, recent session log, and resume summary. |
+| `/tasks`, `/tasks/:id`          | Task list with status filter, archived toggle, and paging. Task detail with spec, dependencies in both directions, criteria, readiness, review summary, claim, attention items, and bounded context.                                      |
+| `/handoff`                      | Handoff sections with scope, revision, length limits, and rendered Markdown.                                                                                                                                                              |
+| `/plan`                         | Plan sections and section content, plus the full Markdown plan export.                                                                                                                                                                    |
+| `/decisions`, `/decisions/:ref` | Decision list with history toggle; detail with `supersedes` and `supersededBy` links.                                                                                                                                                     |
+| `/facts`, `/facts/:ref`         | Facts list and search with lifecycle badges; detail with events, confirmations, and graph links.                                                                                                                                          |
+| `/sessions`, `/sessions/:id`    | Session list with state and task filters; detail with checkpoints and evidence references.                                                                                                                                                |
+| `/session-log`                  | Session log with session and task filters.                                                                                                                                                                                                |
+| `/reviews`, `/reviews/:ref`     | Review list with task and phase filters; detail with full evidence (findings, refutations, checks, coverage, criteria).                                                                                                                   |
+| `/requirements`                 | Registered requirements.                                                                                                                                                                                                                  |
+| `/doctor`                       | Diagnostics with check counts, examples, recovery guidance, and a **Heal issues** button that applies safe automatic repairs and reports remaining manual issues.                                                                         |
+| `/search`                       | Global search across tasks, decisions, plan sections, and facts.                                                                                                                                                                          |
+
+Policy, profile, and gate values shown in the viewer are labeled as viewer defaults; they reflect the viewer's own settings, not the environment of a running MCP server. Markdown content is rendered through `SafeMarkdown`, which sanitizes raw HTML and disallows embedded HTML.
+
+### Development and tests
+
+Run the full checks from the repository root:
+
+| Command                                                      | Purpose                                                  |
+| ------------------------------------------------------------ | -------------------------------------------------------- |
+| `pnpm lint` / `pnpm typecheck` / `pnpm build` / `pnpm test`  | Root workspace lint, typecheck, build, and Vitest suite. |
+| `pnpm --filter project-memory-ui lint`                       | UI workspace lint.                                       |
+| `pnpm --filter project-memory-ui typecheck`                  | UI workspace typecheck.                                  |
+| `pnpm --filter project-memory-ui build` (or `pnpm ui:build`) | Build the SPA.                                           |
+| `pnpm --filter project-memory-ui test` (or `pnpm ui:test`)   | UI workspace Vitest suite.                               |
+
+CI runs `pnpm install --frozen-lockfile`, root lint and typecheck, UI lint, typecheck, and tests, `pnpm ui:build`, then root build and tests. The UI build runs before root tests so built viewer assets are available when needed.
+
+### Viewer troubleshooting
+
+| Symptom                                                                                                       | What to check                                                                                                                                                                                                           |
+| ------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Startup says the database path does not exist or is not a file.                                               | Pass the SQLite database file or a directory containing `harness.db`, or set `DATA_DIR`.                                                                                                                                |
+| Startup says the database is not a project-memory database, is missing tables, or uses an older/newer schema. | Point the viewer at a current `harness.db`. For an older schema, run the current server against it to migrate first. For a newer schema, upgrade the viewer or restore a pre-upgrade backup.                            |
+| Startup cannot open the database read-only, or a request returns `409 db-busy`.                               | Ensure the database and directory are readable. If a WAL-mode store is in a read-only directory, copy `harness.db` with its `-wal` and `-shm` files to a writable location and retry. Close competing writers or retry. |
+| Startup reports the port is already in use.                                                                   | Omit `--port` for an ephemeral port or choose another port.                                                                                                                                                             |
+| Startup reports viewer SPA assets are missing.                                                                | Run `pnpm ui:build`, or set `VIEWER_ASSET_DIR` to an existing built asset directory.                                                                                                                                    |
+| The page shows a token or access error.                                                                       | Open the exact `http://127.0.0.1:<port>/?t=<token>` URL printed by the CLI and restart the viewer if the token changed.                                                                                                 |
+| Data looks stale.                                                                                             | Click **Refresh** or wait for the poll (about 3 seconds); the viewer reads a fresh snapshot on each request.                                                                                                            |
 
 ## Configuration
 

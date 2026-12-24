@@ -27,8 +27,9 @@ Environment:
   DATA_DIR           Default data directory when db-or-dir is omitted
   VIEWER_ASSET_DIR   Built SPA asset directory (default: <repo>/ui/dist)
 
-The viewer opens the database read-only, binds ${VIEWER_HOST} only, and prints
-a one-time URL containing the per-launch access token.`
+The viewer reads the database read-only, binds ${VIEWER_HOST} only, and prints
+a one-time URL containing the per-launch access token. The Doctor page's Heal
+issues action is the only write and applies safe automatic repairs.`
 
 export type ParsedViewerArgs = {
   help: boolean
