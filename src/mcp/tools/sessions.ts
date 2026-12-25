@@ -14,7 +14,13 @@ import {
 import { TASK_STATUSES } from '../../repositories/tasks.js'
 import type { HarnessStore } from '../../store.js'
 import { MAX_HANDOFF_BODY_LENGTH, MAX_OUTCOME_LENGTH } from '../../util.js'
-import { asToolResult, guard } from '../support.js'
+import {
+  ADDITIVE_ANNOTATIONS,
+  asToolResult,
+  guard,
+  IDEMPOTENT_DESTRUCTIVE_ANNOTATIONS,
+  READ_ONLY_ANNOTATIONS,
+} from '../support.js'
 
 const safeLabelDescription =
   'Optional safe relative label (no absolute paths, traversal, drive letters or URLs)'
@@ -24,40 +30,51 @@ const sessionIdSchema = z
 const fileMetaSchema = z.union([
   z.string().describe('Relative file path label treated as present'),
   z.object({
-    path: z.string().optional(),
-    file: z.string().optional(),
-    exists: z.boolean().nullable().optional(),
-    present: z.boolean().nullable().optional(),
-    missing: z.boolean().nullable().optional(),
-    status: z.string().optional(),
+    path: z.string().optional().describe('Relative file path label'),
+    file: z.string().optional().describe('Alias for path'),
+    exists: z
+      .boolean()
+      .nullable()
+      .optional()
+      .describe('Whether the path exists; null when unknown'),
+    present: z.boolean().nullable().optional().describe('Alias for exists; null when unknown'),
+    missing: z
+      .boolean()
+      .nullable()
+      .optional()
+      .describe('Whether the path is missing; null when unknown'),
+    status: z.string().optional().describe('Optional client status label for the path'),
   }),
 ])
 const filesSchema = z.union([z.array(fileMetaSchema), z.record(z.string(), z.unknown())])
 const metadataSchema = z.object({
-  workspace: z.string().optional(),
-  branch: z.string().optional(),
-  head: z.string().optional(),
-  worktree: z.string().optional(),
-  versions: z.record(z.string(), z.string()).optional(),
-  capabilities: z.array(z.string()).optional(),
-  files: filesSchema.optional(),
-  missingFiles: z.array(z.string()).optional(),
-  tasks: z.array(z.unknown()).optional(),
-  reviews: z.array(z.unknown()).optional(),
-  taskRefs: z.array(z.string()).optional(),
-  reviewRefs: z.array(z.string()).optional(),
-  current: z.unknown().optional(),
-  restart: z.unknown().optional(),
-  restartExpected: z.unknown().optional(),
-  expectedRestart: z.unknown().optional(),
-  restartAdvice: z.unknown().optional(),
-  restart_advice: z.unknown().optional(),
-  handoffRestart: z.unknown().optional(),
+  workspace: z.string().optional().describe(`Workspace label; ${safeLabelDescription}`),
+  branch: z.string().optional().describe(`Branch label; ${safeLabelDescription}`),
+  head: z.string().optional().describe(`Head/revision label; ${safeLabelDescription}`),
+  worktree: z.string().optional().describe(`Worktree label; ${safeLabelDescription}`),
+  versions: z.record(z.string(), z.string()).optional().describe('Client-supplied version map'),
+  capabilities: z.array(z.string()).optional().describe('Client-supplied capability list'),
+  files: filesSchema.optional().describe('Client-supplied file metadata'),
+  missingFiles: z
+    .array(z.string())
+    .optional()
+    .describe('Client-supplied paths the client believes are missing'),
+  tasks: z.array(z.unknown()).optional().describe('Client-supplied task metadata'),
+  reviews: z.array(z.unknown()).optional().describe('Client-supplied review metadata'),
+  taskRefs: z.array(z.string()).optional().describe('Task refs the client believes are active'),
+  reviewRefs: z.array(z.string()).optional().describe('Review refs the client believes are active'),
+  current: z.unknown().optional().describe('Client-supplied current state snapshot'),
+  restart: z.unknown().optional().describe('Client-supplied restart metadata'),
+  restartExpected: z.unknown().optional().describe('Client-supplied expected restart metadata'),
+  expectedRestart: z.unknown().optional().describe('Alias for restartExpected'),
+  restartAdvice: z.unknown().optional().describe('Client-supplied restart advice'),
+  restart_advice: z.unknown().optional().describe('Alias for restartAdvice'),
+  handoffRestart: z.unknown().optional().describe('Client-supplied handoff restart metadata'),
 })
 const sessionMetadataSchema = z.object({
-  versions: z.record(z.string(), z.string()).optional(),
-  capabilities: z.array(z.string()).optional(),
-  files: filesSchema.optional(),
+  versions: z.record(z.string(), z.string()).optional().describe('Client-supplied version map'),
+  capabilities: z.array(z.string()).optional().describe('Client-supplied capability list'),
+  files: filesSchema.optional().describe('Client-supplied file metadata'),
 })
 const labelMetadataFields = {
   workspace: z.string().optional().describe(`Workspace label; ${safeLabelDescription}`),
@@ -86,12 +103,24 @@ const resumeLabelMetadataFields = {
   files: filesSchema.optional().describe('Client-supplied file metadata'),
 }
 const taskTransitionSchema = z.object({
-  taskId: z.string().optional(),
-  id: z.string().optional(),
-  status: z.enum(TASK_STATUSES).optional(),
-  blockedReason: z.string().optional(),
-  headSha: z.string().optional(),
-  diffHash: z.string().optional(),
+  taskId: z.string().optional().describe('Task id to transition (shorthand; alias id)'),
+  id: z.string().optional().describe('Alias for taskId'),
+  status: z
+    .enum(TASK_STATUSES)
+    .optional()
+    .describe('Target task status: todo, in-progress, blocked, done or cancelled'),
+  blockedReason: z
+    .string()
+    .optional()
+    .describe('Required when the target status is blocked; cleared when leaving blocked'),
+  headSha: z
+    .string()
+    .optional()
+    .describe('Reviewed commit SHA used for done transitions under the review gate'),
+  diffHash: z
+    .string()
+    .optional()
+    .describe('Reviewed diff fingerprint used for done transitions under the review gate'),
   claimToken: z
     .string()
     .optional()
@@ -134,8 +163,11 @@ const handoffChangesSchema = z.union([
   z.record(z.string(), z.unknown()),
 ])
 const refEntrySchema = z.union([
-  z.string(),
-  z.object({ ref: z.string(), kind: z.string().optional() }),
+  z.string().describe('Evidence ref string (e.g. fact:F12 or a check name)'),
+  z.object({
+    ref: z.string().describe('Evidence ref string'),
+    kind: z.string().optional().describe('Optional evidence ref kind label'),
+  }),
 ])
 
 export function registerSessionTools(server: McpServer, store: HarnessStore): void {
@@ -159,6 +191,7 @@ export function registerSessionTools(server: McpServer, store: HarnessStore): vo
         token: z.string().optional().describe('Alias for claimToken'),
         ...labelMetadataFields,
       },
+      annotations: ADDITIVE_ANNOTATIONS,
     },
     guard((args: Record<string, unknown>) => asToolResult(startSession(store, args))),
   )
@@ -181,6 +214,7 @@ export function registerSessionTools(server: McpServer, store: HarnessStore): vo
         token: z.string().optional().describe('Alias for claimToken'),
         ...labelMetadataFields,
       },
+      annotations: ADDITIVE_ANNOTATIONS,
     },
     guard((args: Record<string, unknown>) => asToolResult(checkpointSession(store, args))),
   )
@@ -192,7 +226,7 @@ export function registerSessionTools(server: McpServer, store: HarnessStore): vo
       description:
         'Read one durable session with effective state (active, interrupted after a server restart, or closed), timestamps, safe labels, metadata, checkpoint history and evidence refs. Read-only.',
       inputSchema: { sessionId: sessionIdSchema },
-      annotations: { readOnlyHint: true },
+      annotations: READ_ONLY_ANNOTATIONS,
     },
     guard((args: { sessionId: string }) => asToolResult(getSession(store, args.sessionId))),
   )
@@ -204,12 +238,24 @@ export function registerSessionTools(server: McpServer, store: HarnessStore): vo
       description:
         'List durable sessions, newest first, optionally filtered by taskId or effective state (active, interrupted, closed, or open for active+interrupted). Bounded keyset pagination with nextCursor and total; read-only.',
       inputSchema: {
-        taskId: z.string().optional(),
-        state: z.enum(['active', 'interrupted', 'closed', 'open']).optional(),
-        limit: z.number().int().min(1).max(100).optional(),
-        cursor: z.string().optional(),
+        taskId: z.string().optional().describe('Filter by task id'),
+        state: z
+          .enum(['active', 'interrupted', 'closed', 'open'])
+          .optional()
+          .describe('Filter by effective state (open = active + interrupted)'),
+        limit: z
+          .number()
+          .int()
+          .min(1)
+          .max(100)
+          .optional()
+          .describe('Page size (default 20, max 100)'),
+        cursor: z
+          .string()
+          .optional()
+          .describe('Opaque continuation cursor from a previous session_list nextCursor'),
       },
-      annotations: { readOnlyHint: true },
+      annotations: READ_ONLY_ANNOTATIONS,
     },
     guard(
       (args: {
@@ -226,7 +272,7 @@ export function registerSessionTools(server: McpServer, store: HarnessStore): vo
     {
       title: 'Resume work in one call',
       description:
-        'Bounded single-read resume: selects the caller-supplied session first, otherwise the active task (in-progress work), before suggesting new work; other active sessions/tasks stay visible without ownership. Returns project identity, versions/gates, handoff previews, next/blockers, recent changes, relevant refs with detail handles, remaining readiness checks and review obligations, and drift against optional client-supplied workspace/branch/head/worktree/file/version/capability/task/review metadata. No filesystem scan, no automatic edits, and unknown supplied metadata stays unknown. Default serialized UTF-8 JSON ceiling 6000 bytes with truncated marker and handles.',
+        'Bounded single-read resume: selects the caller-supplied session first, otherwise the active task (in-progress work), before suggesting new work; other active sessions/tasks stay visible without ownership. Returns project identity, versions/gates, handoff previews, next/blockers, recent changes, relevant refs with detail handles, remaining readiness checks and review obligations, and drift against optional client-supplied workspace/branch/head/worktree/file/version/capability/task/review metadata. No filesystem scan, no automatic edits, and unknown supplied metadata stays unknown. Default serialized UTF-8 JSON ceiling 6000 bytes with truncated marker and handles. Boundary: use `overview` for an explicit dashboard or status summary; session_resume is the bounded one-call startup read.',
       inputSchema: {
         sessionId: sessionIdSchema.optional(),
         budget: z
@@ -237,24 +283,42 @@ export function registerSessionTools(server: McpServer, store: HarnessStore): vo
           .optional()
           .describe(`Maximum serialized UTF-8 JSON bytes (default ${RESUME_DEFAULT_BUDGET_BYTES})`),
         ...resumeLabelMetadataFields,
-        missingFiles: z.array(z.string()).optional(),
-        taskRefs: z.array(z.string()).optional(),
-        reviewRefs: z.array(z.string()).optional(),
-        tasks: z.array(z.unknown()).optional(),
-        reviews: z.array(z.unknown()).optional(),
-        taskMetadata: z.array(z.unknown()).optional(),
-        reviewMetadata: z.array(z.unknown()).optional(),
-        fileMetadata: z.unknown().optional(),
-        versionMetadata: z.record(z.string(), z.string()).optional(),
-        capabilityMetadata: z.array(z.string()).optional(),
-        current: z.unknown().optional(),
-        restart: z.unknown().optional(),
-        restartExpected: z.unknown().optional(),
-        expectedRestart: z.unknown().optional(),
-        restartAdvice: z.unknown().optional(),
-        handoffRestart: z.unknown().optional(),
+        missingFiles: z
+          .array(z.string())
+          .optional()
+          .describe('Client-supplied paths the client believes are missing'),
+        taskRefs: z
+          .array(z.string())
+          .optional()
+          .describe('Task refs the client believes are active'),
+        reviewRefs: z
+          .array(z.string())
+          .optional()
+          .describe('Review refs the client believes are active'),
+        tasks: z.array(z.unknown()).optional().describe('Client-supplied task metadata'),
+        reviews: z.array(z.unknown()).optional().describe('Client-supplied review metadata'),
+        taskMetadata: z.array(z.unknown()).optional().describe('Client-supplied task metadata'),
+        reviewMetadata: z.array(z.unknown()).optional().describe('Client-supplied review metadata'),
+        fileMetadata: z.unknown().optional().describe('Client-supplied file metadata'),
+        versionMetadata: z
+          .record(z.string(), z.string())
+          .optional()
+          .describe('Client-supplied version map'),
+        capabilityMetadata: z
+          .array(z.string())
+          .optional()
+          .describe('Client-supplied capability list'),
+        current: z.unknown().optional().describe('Client-supplied current state snapshot'),
+        restart: z.unknown().optional().describe('Client-supplied restart metadata'),
+        restartExpected: z
+          .unknown()
+          .optional()
+          .describe('Client-supplied expected restart metadata'),
+        expectedRestart: z.unknown().optional().describe('Alias for restartExpected'),
+        restartAdvice: z.unknown().optional().describe('Client-supplied restart advice'),
+        handoffRestart: z.unknown().optional().describe('Client-supplied handoff restart metadata'),
       },
-      annotations: { readOnlyHint: true },
+      annotations: READ_ONLY_ANNOTATIONS,
     },
     guard((args: Record<string, unknown>) => asToolResult(resumeSession(store, args))),
   )
@@ -264,7 +328,7 @@ export function registerSessionTools(server: McpServer, store: HarnessStore): vo
     {
       title: 'Close session atomically',
       description:
-        'Close a session in one transaction keyed by sessionId + idempotencyKey. Persists the outcome, handoff changes (set/append sections), validated evidence refs and an optional gated task transition (status, blockedReason, headSha, diffHash; readiness/review gates apply) together with exactly one session-log outcome line. Identical retries return the stored close result with no duplicate log; a conflicting payload fails. Interrupted or blocked sessions can close without declaring completion. Any injected failure rolls back every part.',
+        'Close a session in one transaction keyed by sessionId + idempotencyKey. Persists the outcome, handoff changes (set/append sections), validated evidence refs and an optional gated task transition (status, blockedReason, headSha, diffHash; readiness/review gates apply) together with exactly one session-log outcome line. Identical retries return the stored close result with no duplicate log; a conflicting payload fails. Interrupted or blocked sessions can close without declaring completion. Any injected failure rolls back every part. Boundary: use `session_log_add` for standalone log lines; session_close is the atomic end-of-session close.',
       inputSchema: {
         sessionId: sessionIdSchema,
         idempotencyKey: z
@@ -275,19 +339,25 @@ export function registerSessionTools(server: McpServer, store: HarnessStore): vo
         outcome: z
           .string()
           .describe(`One condensed outcome line; max ${MAX_OUTCOME_LENGTH} characters`),
-        handoffChanges: handoffChangesSchema.optional(),
-        handoff: handoffChangesSchema.optional(),
+        handoffChanges: handoffChangesSchema
+          .optional()
+          .describe(
+            'Optional handoff section changes (set/append) applied in the same transaction',
+          ),
+        handoff: handoffChangesSchema.optional().describe('Alias for handoffChanges'),
         refs: z.array(refEntrySchema).optional().describe('Evidence refs to validate and persist'),
         evidenceRefs: z.array(refEntrySchema).optional().describe('Alias for refs'),
         evidence: z.array(refEntrySchema).optional().describe('Alias for refs'),
-        taskTransition: taskTransitionSchema.optional(),
+        taskTransition: taskTransitionSchema
+          .optional()
+          .describe('Optional gated task transition applied in the same transaction'),
         task: taskTransitionSchema.optional().describe('Alias for taskTransition'),
         transition: taskTransitionSchema.optional().describe('Alias for taskTransition'),
-        taskId: z.string().optional(),
-        status: z.enum(TASK_STATUSES).optional(),
-        blockedReason: z.string().optional(),
-        headSha: z.string().optional(),
-        diffHash: z.string().optional(),
+        taskId: z.string().optional().describe('Shorthand for taskTransition.taskId'),
+        status: z.enum(TASK_STATUSES).optional().describe('Shorthand for taskTransition.status'),
+        blockedReason: z.string().optional().describe('Shorthand for taskTransition.blockedReason'),
+        headSha: z.string().optional().describe('Shorthand for taskTransition.headSha'),
+        diffHash: z.string().optional().describe('Shorthand for taskTransition.diffHash'),
         claimToken: z
           .string()
           .optional()
@@ -296,6 +366,7 @@ export function registerSessionTools(server: McpServer, store: HarnessStore): vo
           ),
         token: z.string().optional().describe('Alias for claimToken'),
       },
+      annotations: IDEMPOTENT_DESTRUCTIVE_ANNOTATIONS,
     },
     guard((args: Record<string, unknown>) => asToolResult(closeSession(store, args as never))),
   )

@@ -8,7 +8,9 @@
         "properties": {}
       },
       "annotations": {
-        "readOnlyHint": true
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "openWorldHint": false
       }
     },
     {
@@ -25,7 +27,8 @@
               "blocked",
               "done",
               "cancelled"
-            ]
+            ],
+            "description": "Task status: todo, in-progress, blocked, done or cancelled"
           },
           "includeArchived": {
             "description": "Include archived tasks (excluded by default from active lists)",
@@ -45,7 +48,9 @@
         "$schema": "http://json-schema.org/draft-07/schema#"
       },
       "annotations": {
-        "readOnlyHint": true
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "openWorldHint": false
       }
     },
     {
@@ -65,7 +70,9 @@
         "$schema": "http://json-schema.org/draft-07/schema#"
       },
       "annotations": {
-        "readOnlyHint": true
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "openWorldHint": false
       }
     },
     {
@@ -94,7 +101,11 @@
         ],
         "$schema": "http://json-schema.org/draft-07/schema#"
       },
-      "annotations": null
+      "annotations": {
+        "destructiveHint": false,
+        "idempotentHint": false,
+        "openWorldHint": false
+      }
     },
     {
       "name": "task_renew",
@@ -126,7 +137,11 @@
         ],
         "$schema": "http://json-schema.org/draft-07/schema#"
       },
-      "annotations": null
+      "annotations": {
+        "destructiveHint": false,
+        "idempotentHint": false,
+        "openWorldHint": false
+      }
     },
     {
       "name": "task_release",
@@ -152,7 +167,11 @@
         ],
         "$schema": "http://json-schema.org/draft-07/schema#"
       },
-      "annotations": null
+      "annotations": {
+        "destructiveHint": false,
+        "idempotentHint": false,
+        "openWorldHint": false
+      }
     },
     {
       "name": "task_reclaim",
@@ -180,7 +199,11 @@
         ],
         "$schema": "http://json-schema.org/draft-07/schema#"
       },
-      "annotations": null
+      "annotations": {
+        "destructiveHint": true,
+        "idempotentHint": false,
+        "openWorldHint": false
+      }
     },
     {
       "name": "task_create",
@@ -208,7 +231,8 @@
               "blocked",
               "done",
               "cancelled"
-            ]
+            ],
+            "description": "Task status: todo, in-progress, blocked, done or cancelled"
           },
           "blockedReason": {
             "type": "string",
@@ -220,7 +244,11 @@
         ],
         "$schema": "http://json-schema.org/draft-07/schema#"
       },
-      "annotations": null
+      "annotations": {
+        "destructiveHint": false,
+        "idempotentHint": false,
+        "openWorldHint": false
+      }
     },
     {
       "name": "task_update",
@@ -248,7 +276,8 @@
               "blocked",
               "done",
               "cancelled"
-            ]
+            ],
+            "description": "Task status: todo, in-progress, blocked, done or cancelled"
           },
           "blockedReason": {
             "type": "string",
@@ -276,7 +305,11 @@
         ],
         "$schema": "http://json-schema.org/draft-07/schema#"
       },
-      "annotations": null
+      "annotations": {
+        "destructiveHint": true,
+        "idempotentHint": false,
+        "openWorldHint": false
+      }
     },
     {
       "name": "task_delete",
@@ -289,6 +322,7 @@
             "description": "Task id: a T-number (T0–T9999) or a lowercase slug [a-z][a-z0-9-]; max 48 characters"
           },
           "force": {
+            "description": "Release active dependents' dependency edges when true; refuses while active dependents remain when omitted or false",
             "type": "boolean"
           },
           "claimToken": {
@@ -305,7 +339,11 @@
         ],
         "$schema": "http://json-schema.org/draft-07/schema#"
       },
-      "annotations": null
+      "annotations": {
+        "destructiveHint": true,
+        "idempotentHint": false,
+        "openWorldHint": false
+      }
     },
     {
       "name": "task_set_deps",
@@ -322,7 +360,8 @@
             "items": {
               "type": "string",
               "description": "Task id: a T-number (T0–T9999) or a lowercase slug [a-z][a-z0-9-]; max 48 characters"
-            }
+            },
+            "description": "Complete dependency set of task ids; empty array clears all edges"
           },
           "claimToken": {
             "description": "Owner claim token returned by task_claim/task_renew/task_reclaim; required while the task has an active lease",
@@ -339,7 +378,11 @@
         ],
         "$schema": "http://json-schema.org/draft-07/schema#"
       },
-      "annotations": null
+      "annotations": {
+        "destructiveHint": true,
+        "idempotentHint": false,
+        "openWorldHint": false
+      }
     },
     {
       "name": "requirement_set",
@@ -361,7 +404,11 @@
         ],
         "$schema": "http://json-schema.org/draft-07/schema#"
       },
-      "annotations": null
+      "annotations": {
+        "destructiveHint": true,
+        "idempotentHint": false,
+        "openWorldHint": false
+      }
     },
     {
       "name": "requirement_list",
@@ -371,7 +418,9 @@
         "properties": {}
       },
       "annotations": {
-        "readOnlyHint": true
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "openWorldHint": false
       }
     },
     {
@@ -403,7 +452,8 @@
                 "ref",
                 "text"
               ]
-            }
+            },
+            "description": "Criterion entries: stable per-task AC refs with criterion text"
           },
           "claimToken": {
             "description": "Owner claim token; required while the task has an active claim lease",
@@ -420,7 +470,11 @@
         ],
         "$schema": "http://json-schema.org/draft-07/schema#"
       },
-      "annotations": null
+      "annotations": {
+        "destructiveHint": true,
+        "idempotentHint": false,
+        "openWorldHint": false
+      }
     },
     {
       "name": "criteria_get",
@@ -439,7 +493,9 @@
         "$schema": "http://json-schema.org/draft-07/schema#"
       },
       "annotations": {
-        "readOnlyHint": true
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "openWorldHint": false
       }
     },
     {
@@ -505,7 +561,11 @@
         ],
         "$schema": "http://json-schema.org/draft-07/schema#"
       },
-      "annotations": null
+      "annotations": {
+        "destructiveHint": false,
+        "idempotentHint": false,
+        "openWorldHint": false
+      }
     },
     {
       "name": "readiness_get",
@@ -524,7 +584,9 @@
         "$schema": "http://json-schema.org/draft-07/schema#"
       },
       "annotations": {
-        "readOnlyHint": true
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "openWorldHint": false
       }
     },
     {
@@ -567,7 +629,11 @@
         ],
         "$schema": "http://json-schema.org/draft-07/schema#"
       },
-      "annotations": null
+      "annotations": {
+        "destructiveHint": false,
+        "idempotentHint": false,
+        "openWorldHint": false
+      }
     },
     {
       "name": "session_log_list",
@@ -576,17 +642,21 @@
         "type": "object",
         "properties": {
           "limit": {
+            "description": "Page size: newest entries to return (default 20, max 100)",
             "type": "integer",
             "minimum": 1,
             "maximum": 100
           },
           "session": {
+            "description": "Filter by session name substring",
             "type": "string"
           },
           "taskId": {
+            "description": "Filter by task id (e.g. T3)",
             "type": "string"
           },
           "sessionId": {
+            "description": "Filter to rows linked to this durable session id",
             "type": "string"
           },
           "cursor": {
@@ -597,7 +667,9 @@
         "$schema": "http://json-schema.org/draft-07/schema#"
       },
       "annotations": {
-        "readOnlyHint": true
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "openWorldHint": false
       }
     },
     {
@@ -633,7 +705,11 @@
         ],
         "$schema": "http://json-schema.org/draft-07/schema#"
       },
-      "annotations": null
+      "annotations": {
+        "destructiveHint": true,
+        "idempotentHint": false,
+        "openWorldHint": false
+      }
     },
     {
       "name": "decision_list",
@@ -642,12 +718,15 @@
         "type": "object",
         "properties": {
           "query": {
+            "description": "Search terms; every term must appear in title or body (case-insensitive)",
             "type": "string"
           },
           "category": {
+            "description": "Filter by category slug",
             "type": "string"
           },
           "taskId": {
+            "description": "Filter by related task id",
             "type": "string"
           },
           "includeSuperseded": {
@@ -655,6 +734,7 @@
             "type": "boolean"
           },
           "limit": {
+            "description": "Page size (default 20, max 100)",
             "type": "integer",
             "minimum": 1,
             "maximum": 100
@@ -667,7 +747,9 @@
         "$schema": "http://json-schema.org/draft-07/schema#"
       },
       "annotations": {
-        "readOnlyHint": true
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "openWorldHint": false
       }
     },
     {
@@ -677,7 +759,8 @@
         "type": "object",
         "properties": {
           "ref": {
-            "type": "string"
+            "type": "string",
+            "description": "Exact decision ref like D79"
           }
         },
         "required": [
@@ -686,7 +769,9 @@
         "$schema": "http://json-schema.org/draft-07/schema#"
       },
       "annotations": {
-        "readOnlyHint": true
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "openWorldHint": false
       }
     },
     {
@@ -711,6 +796,7 @@
                 "type": "object",
                 "properties": {
                   "kind": {
+                    "description": "Scope kind: global, project, task or worktree",
                     "type": "string",
                     "enum": [
                       "global",
@@ -720,6 +806,7 @@
                     ]
                   },
                   "type": {
+                    "description": "Alias for kind",
                     "type": "string",
                     "enum": [
                       "global",
@@ -729,6 +816,7 @@
                     ]
                   },
                   "scope": {
+                    "description": "Alias for kind",
                     "type": "string",
                     "enum": [
                       "global",
@@ -738,18 +826,23 @@
                     ]
                   },
                   "id": {
+                    "description": "Alias for scopeId",
                     "type": "string"
                   },
                   "scopeId": {
+                    "description": "Safe scope label/id: task id for task scope, worktree/project label otherwise",
                     "type": "string"
                   },
                   "taskId": {
+                    "description": "Task id shorthand for task scope",
                     "type": "string"
                   },
                   "worktree": {
+                    "description": "Safe relative worktree label shorthand",
                     "type": "string"
                   },
                   "projectId": {
+                    "description": "Safe project scope label",
                     "type": "string"
                   }
                 }
@@ -776,7 +869,9 @@
         "$schema": "http://json-schema.org/draft-07/schema#"
       },
       "annotations": {
-        "readOnlyHint": true
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "openWorldHint": false
       }
     },
     {
@@ -809,6 +904,7 @@
                 "type": "object",
                 "properties": {
                   "kind": {
+                    "description": "Scope kind: global, project, task or worktree",
                     "type": "string",
                     "enum": [
                       "global",
@@ -818,6 +914,7 @@
                     ]
                   },
                   "type": {
+                    "description": "Alias for kind",
                     "type": "string",
                     "enum": [
                       "global",
@@ -827,6 +924,7 @@
                     ]
                   },
                   "scope": {
+                    "description": "Alias for kind",
                     "type": "string",
                     "enum": [
                       "global",
@@ -836,18 +934,23 @@
                     ]
                   },
                   "id": {
+                    "description": "Alias for scopeId",
                     "type": "string"
                   },
                   "scopeId": {
+                    "description": "Safe scope label/id: task id for task scope, worktree/project label otherwise",
                     "type": "string"
                   },
                   "taskId": {
+                    "description": "Task id shorthand for task scope",
                     "type": "string"
                   },
                   "worktree": {
+                    "description": "Safe relative worktree label shorthand",
                     "type": "string"
                   },
                   "projectId": {
+                    "description": "Safe project scope label",
                     "type": "string"
                   }
                 }
@@ -891,7 +994,11 @@
         ],
         "$schema": "http://json-schema.org/draft-07/schema#"
       },
-      "annotations": null
+      "annotations": {
+        "destructiveHint": true,
+        "idempotentHint": false,
+        "openWorldHint": false
+      }
     },
     {
       "name": "handoff_append",
@@ -923,6 +1030,7 @@
                 "type": "object",
                 "properties": {
                   "kind": {
+                    "description": "Scope kind: global, project, task or worktree",
                     "type": "string",
                     "enum": [
                       "global",
@@ -932,6 +1040,7 @@
                     ]
                   },
                   "type": {
+                    "description": "Alias for kind",
                     "type": "string",
                     "enum": [
                       "global",
@@ -941,6 +1050,7 @@
                     ]
                   },
                   "scope": {
+                    "description": "Alias for kind",
                     "type": "string",
                     "enum": [
                       "global",
@@ -950,18 +1060,23 @@
                     ]
                   },
                   "id": {
+                    "description": "Alias for scopeId",
                     "type": "string"
                   },
                   "scopeId": {
+                    "description": "Safe scope label/id: task id for task scope, worktree/project label otherwise",
                     "type": "string"
                   },
                   "taskId": {
+                    "description": "Task id shorthand for task scope",
                     "type": "string"
                   },
                   "worktree": {
+                    "description": "Safe relative worktree label shorthand",
                     "type": "string"
                   },
                   "projectId": {
+                    "description": "Safe project scope label",
                     "type": "string"
                   }
                 }
@@ -1005,7 +1120,11 @@
         ],
         "$schema": "http://json-schema.org/draft-07/schema#"
       },
-      "annotations": null
+      "annotations": {
+        "destructiveHint": false,
+        "idempotentHint": false,
+        "openWorldHint": false
+      }
     },
     {
       "name": "plan_list",
@@ -1015,7 +1134,9 @@
         "properties": {}
       },
       "annotations": {
-        "readOnlyHint": true
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "openWorldHint": false
       }
     },
     {
@@ -1035,7 +1156,9 @@
         "$schema": "http://json-schema.org/draft-07/schema#"
       },
       "annotations": {
-        "readOnlyHint": true
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "openWorldHint": false
       }
     },
     {
@@ -1068,7 +1191,11 @@
         ],
         "$schema": "http://json-schema.org/draft-07/schema#"
       },
-      "annotations": null
+      "annotations": {
+        "destructiveHint": true,
+        "idempotentHint": false,
+        "openWorldHint": false
+      }
     },
     {
       "name": "plan_delete",
@@ -1086,7 +1213,11 @@
         ],
         "$schema": "http://json-schema.org/draft-07/schema#"
       },
-      "annotations": null
+      "annotations": {
+        "destructiveHint": true,
+        "idempotentHint": false,
+        "openWorldHint": false
+      }
     },
     {
       "name": "plan_export",
@@ -1096,7 +1227,9 @@
         "properties": {}
       },
       "annotations": {
-        "readOnlyHint": true
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "openWorldHint": false
       }
     },
     {
@@ -1107,7 +1240,9 @@
         "properties": {}
       },
       "annotations": {
-        "readOnlyHint": true
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "openWorldHint": false
       }
     },
     {
@@ -1121,6 +1256,7 @@
             "description": "Search terms; non-empty, max 120 characters"
           },
           "limit": {
+            "description": "Maximum matches to return per result group (max 50)",
             "type": "integer",
             "minimum": 1,
             "maximum": 50
@@ -1132,7 +1268,9 @@
         "$schema": "http://json-schema.org/draft-07/schema#"
       },
       "annotations": {
-        "readOnlyHint": true
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "openWorldHint": false
       }
     },
     {
@@ -1148,7 +1286,8 @@
               "api-fact",
               "insight",
               "note"
-            ]
+            ],
+            "description": "Fact kind: gotcha, api-fact, insight, note"
           },
           "title": {
             "type": "string",
@@ -1159,6 +1298,7 @@
             "description": "The observation itself; non-empty, max 8000 characters"
           },
           "origin": {
+            "description": "Provenance: user or agent (user facts rank higher)",
             "type": "string",
             "enum": [
               "user",
@@ -1166,20 +1306,25 @@
             ]
           },
           "confidence": {
+            "description": "Confidence score 0..1; lower values down-rank uncertain inferences",
             "type": "number",
             "minimum": 0,
             "maximum": 1
           },
           "taskId": {
+            "description": "Optional task id this fact relates to (e.g. T3)",
             "type": "string"
           },
           "supersedes": {
+            "description": "Optional older fact ref (F-number) that this new fact supersedes; the predecessor becomes hidden from default search/context but remains in history",
             "type": "string"
           },
           "validFrom": {
+            "description": "ISO date YYYY-MM-DD when the fact becomes valid",
             "type": "string"
           },
           "validTo": {
+            "description": "ISO date YYYY-MM-DD when the fact stops being valid",
             "type": "string"
           },
           "subject": {
@@ -1216,7 +1361,8 @@
                 "rel",
                 "dst"
               ]
-            }
+            },
+            "description": "Optional typed graph links to attach in the same call"
           }
         },
         "required": [
@@ -1226,7 +1372,11 @@
         ],
         "$schema": "http://json-schema.org/draft-07/schema#"
       },
-      "annotations": null
+      "annotations": {
+        "destructiveHint": true,
+        "idempotentHint": false,
+        "openWorldHint": false
+      }
     },
     {
       "name": "fact_get",
@@ -1235,7 +1385,8 @@
         "type": "object",
         "properties": {
           "ref": {
-            "type": "string"
+            "type": "string",
+            "description": "Exact F-number of the fact (e.g. F12)"
           }
         },
         "required": [
@@ -1244,7 +1395,9 @@
         "$schema": "http://json-schema.org/draft-07/schema#"
       },
       "annotations": {
-        "readOnlyHint": true
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "openWorldHint": false
       }
     },
     {
@@ -1267,7 +1420,11 @@
         ],
         "$schema": "http://json-schema.org/draft-07/schema#"
       },
-      "annotations": null
+      "annotations": {
+        "destructiveHint": false,
+        "idempotentHint": false,
+        "openWorldHint": false
+      }
     },
     {
       "name": "fact_health",
@@ -1277,7 +1434,9 @@
         "properties": {}
       },
       "annotations": {
-        "readOnlyHint": true
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "openWorldHint": false
       }
     },
     {
@@ -1287,10 +1446,12 @@
         "type": "object",
         "properties": {
           "from": {
-            "type": "string"
+            "type": "string",
+            "description": "Entity name to merge from (deleted after its links are moved)"
           },
           "to": {
-            "type": "string"
+            "type": "string",
+            "description": "Entity name to merge into (must already exist)"
           }
         },
         "required": [
@@ -1299,7 +1460,11 @@
         ],
         "$schema": "http://json-schema.org/draft-07/schema#"
       },
-      "annotations": null
+      "annotations": {
+        "destructiveHint": true,
+        "idempotentHint": false,
+        "openWorldHint": false
+      }
     },
     {
       "name": "fact_search",
@@ -1312,6 +1477,7 @@
             "type": "string"
           },
           "kind": {
+            "description": "Filter by fact kind: gotcha, api-fact, insight, note",
             "type": "string",
             "enum": [
               "gotcha",
@@ -1321,6 +1487,7 @@
             ]
           },
           "origin": {
+            "description": "Filter by fact origin: user or agent",
             "type": "string",
             "enum": [
               "user",
@@ -1328,26 +1495,33 @@
             ]
           },
           "taskId": {
+            "description": "Filter facts linked to this task id (e.g. T3)",
             "type": "string"
           },
           "entity": {
+            "description": "Filter by entity name; aliases resolve through alias-of links",
             "type": "string"
           },
           "includeSuperseded": {
+            "description": "Include facts superseded by a currently valid successor (date-valid history)",
             "type": "boolean"
           },
           "includeExpired": {
+            "description": "Include expired or future-dated facts",
             "type": "boolean"
           },
           "includeHistory": {
+            "description": "Return every row including superseded, expired and future with status flags",
             "type": "boolean"
           },
           "limit": {
+            "description": "Page size (default 10, max 50)",
             "type": "integer",
             "minimum": 1,
             "maximum": 50
           },
           "offset": {
+            "description": "Legacy zero-based offset; prefer nextCursor pagination",
             "type": "integer",
             "minimum": 0,
             "maximum": 9007199254740991
@@ -1360,7 +1534,9 @@
         "$schema": "http://json-schema.org/draft-07/schema#"
       },
       "annotations": {
-        "readOnlyHint": true
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "openWorldHint": false
       }
     },
     {
@@ -1378,6 +1554,7 @@
             "description": "Why the fact is disputed; max 200 characters"
           },
           "origin": {
+            "description": "Provenance of the dispute: user or agent",
             "type": "string",
             "enum": [
               "user",
@@ -1395,7 +1572,11 @@
         ],
         "$schema": "http://json-schema.org/draft-07/schema#"
       },
-      "annotations": null
+      "annotations": {
+        "destructiveHint": false,
+        "idempotentHint": false,
+        "openWorldHint": false
+      }
     },
     {
       "name": "fact_qualify",
@@ -1412,6 +1593,7 @@
             "description": "Qualification or caveat; max 200 characters"
           },
           "origin": {
+            "description": "Provenance of the qualification: user or agent",
             "type": "string",
             "enum": [
               "user",
@@ -1429,7 +1611,11 @@
         ],
         "$schema": "http://json-schema.org/draft-07/schema#"
       },
-      "annotations": null
+      "annotations": {
+        "destructiveHint": false,
+        "idempotentHint": false,
+        "openWorldHint": false
+      }
     },
     {
       "name": "fact_resolve",
@@ -1446,6 +1632,7 @@
             "description": "Why the dispute is resolved; max 200 characters"
           },
           "origin": {
+            "description": "Provenance of the resolution: user or agent",
             "type": "string",
             "enum": [
               "user",
@@ -1459,7 +1646,11 @@
         ],
         "$schema": "http://json-schema.org/draft-07/schema#"
       },
-      "annotations": null
+      "annotations": {
+        "destructiveHint": false,
+        "idempotentHint": false,
+        "openWorldHint": false
+      }
     },
     {
       "name": "fact_supersede",
@@ -1480,6 +1671,7 @@
             "type": "string"
           },
           "origin": {
+            "description": "Provenance of the supersession: user or agent",
             "type": "string",
             "enum": [
               "user",
@@ -1493,7 +1685,11 @@
         ],
         "$schema": "http://json-schema.org/draft-07/schema#"
       },
-      "annotations": null
+      "annotations": {
+        "destructiveHint": true,
+        "idempotentHint": false,
+        "openWorldHint": false
+      }
     },
     {
       "name": "fact_history",
@@ -1506,6 +1702,7 @@
             "type": "string"
           },
           "limit": {
+            "description": "Maximum rows per list (facts and events separately) when no ref is given; ignored when ref scopes one fact (max 200)",
             "type": "integer",
             "minimum": 1,
             "maximum": 200
@@ -1514,7 +1711,9 @@
         "$schema": "http://json-schema.org/draft-07/schema#"
       },
       "annotations": {
-        "readOnlyHint": true
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "openWorldHint": false
       }
     },
     {
@@ -1543,7 +1742,11 @@
         ],
         "$schema": "http://json-schema.org/draft-07/schema#"
       },
-      "annotations": null
+      "annotations": {
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      }
     },
     {
       "name": "fact_unlink",
@@ -1571,7 +1774,11 @@
         ],
         "$schema": "http://json-schema.org/draft-07/schema#"
       },
-      "annotations": null
+      "annotations": {
+        "destructiveHint": true,
+        "idempotentHint": true,
+        "openWorldHint": false
+      }
     },
     {
       "name": "fact_neighbourhood",
@@ -1580,14 +1787,17 @@
         "type": "object",
         "properties": {
           "start": {
-            "type": "string"
+            "type": "string",
+            "description": "Start node as kind:id (e.g. entity:storage-layer or fact:F1)"
           },
           "depth": {
+            "description": "Maximum traversal hops 1-5 (default 2)",
             "type": "integer",
             "minimum": 1,
             "maximum": 5
           },
           "direction": {
+            "description": "Traversal direction: both, out, in",
             "type": "string",
             "enum": [
               "both",
@@ -1602,7 +1812,9 @@
         "$schema": "http://json-schema.org/draft-07/schema#"
       },
       "annotations": {
-        "readOnlyHint": true
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "openWorldHint": false
       }
     },
     {
@@ -1693,7 +1905,11 @@
         ],
         "$schema": "http://json-schema.org/draft-07/schema#"
       },
-      "annotations": null
+      "annotations": {
+        "destructiveHint": true,
+        "idempotentHint": false,
+        "openWorldHint": false
+      }
     },
     {
       "name": "review_record_findings",
@@ -1722,7 +1938,8 @@
                     "blast-radius",
                     "over-engineering",
                     "spec"
-                  ]
+                  ],
+                  "description": "Review lens: correctness, security, data, tests, conventions, blast-radius, over-engineering, spec"
                 },
                 "title": {
                   "type": "string",
@@ -1782,7 +1999,8 @@
                 "failureMode",
                 "evidence"
               ]
-            }
+            },
+            "description": "One or more candidate findings to append; each needs lens, file, line, claim, failureMode and evidence"
           },
           "claimToken": {
             "description": "Owner claim token; required while the task has an active claim lease",
@@ -1799,7 +2017,11 @@
         ],
         "$schema": "http://json-schema.org/draft-07/schema#"
       },
-      "annotations": null
+      "annotations": {
+        "destructiveHint": false,
+        "idempotentHint": false,
+        "openWorldHint": false
+      }
     },
     {
       "name": "review_refute",
@@ -1820,7 +2042,8 @@
                 "findingId": {
                   "type": "integer",
                   "exclusiveMinimum": 0,
-                  "maximum": 9007199254740991
+                  "maximum": 9007199254740991,
+                  "description": "Numeric finding id to refute (from review_get)"
                 },
                 "refuter": {
                   "type": "string",
@@ -1832,7 +2055,8 @@
                     "confirmed",
                     "refuted",
                     "plausible"
-                  ]
+                  ],
+                  "description": "Refutation verdict: confirmed, refuted, plausible"
                 },
                 "reasoning": {
                   "type": "string",
@@ -1873,7 +2097,8 @@
                 "killStrategy",
                 "evidence"
               ]
-            }
+            },
+            "description": "One or more skeptic verdicts to append"
           },
           "claimToken": {
             "description": "Owner claim token; required while the task has an active claim lease",
@@ -1890,7 +2115,11 @@
         ],
         "$schema": "http://json-schema.org/draft-07/schema#"
       },
-      "annotations": null
+      "annotations": {
+        "destructiveHint": true,
+        "idempotentHint": false,
+        "openWorldHint": false
+      }
     },
     {
       "name": "review_resolve",
@@ -1911,7 +2140,8 @@
                 "findingId": {
                   "type": "integer",
                   "exclusiveMinimum": 0,
-                  "maximum": 9007199254740991
+                  "maximum": 9007199254740991,
+                  "description": "Numeric finding id to resolve (from review_get)"
                 },
                 "status": {
                   "type": "string",
@@ -1921,7 +2151,8 @@
                     "rejected",
                     "duplicate",
                     "pre-existing"
-                  ]
+                  ],
+                  "description": "Resolution status: fixed, waived, rejected, duplicate, pre-existing"
                 },
                 "reason": {
                   "type": "string",
@@ -1951,7 +2182,8 @@
                 "status",
                 "reason"
               ]
-            }
+            },
+            "description": "One or more finding resolutions to close"
           },
           "claimToken": {
             "description": "Owner claim token; required while the task has an active claim lease",
@@ -1968,7 +2200,11 @@
         ],
         "$schema": "http://json-schema.org/draft-07/schema#"
       },
-      "annotations": null
+      "annotations": {
+        "destructiveHint": true,
+        "idempotentHint": false,
+        "openWorldHint": false
+      }
     },
     {
       "name": "review_check",
@@ -2022,7 +2258,8 @@
                 "command",
                 "exitCode"
               ]
-            }
+            },
+            "description": "One or more checks recorded in this round; each needs a name, exact command and exitCode"
           },
           "claimToken": {
             "description": "Owner claim token; required while the task has an active claim lease",
@@ -2039,7 +2276,11 @@
         ],
         "$schema": "http://json-schema.org/draft-07/schema#"
       },
-      "annotations": null
+      "annotations": {
+        "destructiveHint": false,
+        "idempotentHint": false,
+        "openWorldHint": false
+      }
     },
     {
       "name": "review_coverage",
@@ -2068,7 +2309,8 @@
                     "blast-radius",
                     "over-engineering",
                     "spec"
-                  ]
+                  ],
+                  "description": "Review lens: correctness, security, data, tests, conventions, blast-radius, over-engineering, spec"
                 },
                 "filesExamined": {
                   "type": "string",
@@ -2079,7 +2321,8 @@
                   "enum": [
                     "clean",
                     "findings"
-                  ]
+                  ],
+                  "description": "Coverage result: clean, findings"
                 },
                 "evidence": {
                   "type": "string",
@@ -2092,7 +2335,8 @@
                 "result",
                 "evidence"
               ]
-            }
+            },
+            "description": "Coverage rows for the lenses examined in this round"
           },
           "claimToken": {
             "description": "Owner claim token; required while the task has an active claim lease",
@@ -2109,7 +2353,11 @@
         ],
         "$schema": "http://json-schema.org/draft-07/schema#"
       },
-      "annotations": null
+      "annotations": {
+        "destructiveHint": true,
+        "idempotentHint": false,
+        "openWorldHint": false
+      }
     },
     {
       "name": "review_verify_criteria",
@@ -2136,7 +2384,8 @@
                   "enum": [
                     "verified",
                     "unverified"
-                  ]
+                  ],
+                  "description": "Verification status: verified or unverified"
                 },
                 "evidence": {
                   "type": "string",
@@ -2152,7 +2401,8 @@
                 "status",
                 "evidence"
               ]
-            }
+            },
+            "description": "Criterion verification rows for this review round"
           },
           "claimToken": {
             "description": "Owner claim token; required while the task has an active claim lease",
@@ -2169,7 +2419,11 @@
         ],
         "$schema": "http://json-schema.org/draft-07/schema#"
       },
-      "annotations": null
+      "annotations": {
+        "destructiveHint": true,
+        "idempotentHint": false,
+        "openWorldHint": false
+      }
     },
     {
       "name": "review_close",
@@ -2182,6 +2436,7 @@
             "description": "Review ref like CR1"
           },
           "verdict": {
+            "description": "Omit to verify; \"exempt\" closes a non-code task with summary; \"escalated\" closes after the round cap with summary",
             "type": "string",
             "enum": [
               "exempt",
@@ -2218,7 +2473,11 @@
         ],
         "$schema": "http://json-schema.org/draft-07/schema#"
       },
-      "annotations": null
+      "annotations": {
+        "destructiveHint": true,
+        "idempotentHint": false,
+        "openWorldHint": false
+      }
     },
     {
       "name": "review_get",
@@ -2237,7 +2496,9 @@
         "$schema": "http://json-schema.org/draft-07/schema#"
       },
       "annotations": {
-        "readOnlyHint": true
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "openWorldHint": false
       }
     },
     {
@@ -2247,9 +2508,11 @@
         "type": "object",
         "properties": {
           "taskId": {
+            "description": "Filter by task id",
             "type": "string"
           },
           "phase": {
+            "description": "Filter by review phase: hunting, refuting, fixing, verified, waived, escalated, abandoned",
             "type": "string",
             "enum": [
               "hunting",
@@ -2262,6 +2525,7 @@
             ]
           },
           "limit": {
+            "description": "Page size (max 200)",
             "type": "integer",
             "minimum": 1,
             "maximum": 200
@@ -2274,7 +2538,9 @@
         "$schema": "http://json-schema.org/draft-07/schema#"
       },
       "annotations": {
-        "readOnlyHint": true
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "openWorldHint": false
       }
     },
     {
@@ -2285,7 +2551,9 @@
         "properties": {}
       },
       "annotations": {
-        "readOnlyHint": true
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "openWorldHint": false
       }
     },
     {
@@ -2296,7 +2564,9 @@
         "properties": {}
       },
       "annotations": {
-        "readOnlyHint": true
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "openWorldHint": false
       }
     },
     {
@@ -2310,14 +2580,17 @@
             "properties": {
               "format": {
                 "type": "string",
-                "const": "mcp-project-memory"
+                "const": "mcp-project-memory",
+                "description": "Dump format tag; must equal mcp-project-memory"
               },
               "schemaVersion": {
                 "type": "integer",
                 "exclusiveMinimum": 0,
-                "maximum": 9007199254740991
+                "maximum": 9007199254740991,
+                "description": "Dump schema version; must match this server"
               },
               "exportedAt": {
+                "description": "ISO timestamp when the dump was exported",
                 "type": "string"
               },
               "project": {
@@ -2340,7 +2613,8 @@
                   "id",
                   "name",
                   "createdAt"
-                ]
+                ],
+                "description": "Durable project identity row (id, name, createdAt)"
               },
               "tasks": {
                 "type": "array",
@@ -2350,7 +2624,8 @@
                     "type": "string"
                   },
                   "additionalProperties": {}
-                }
+                },
+                "description": "Raw tasks rows from the dump"
               },
               "task_claims": {
                 "type": "array",
@@ -2360,7 +2635,8 @@
                     "type": "string"
                   },
                   "additionalProperties": {}
-                }
+                },
+                "description": "Raw task_claims rows from the dump"
               },
               "task_deps": {
                 "type": "array",
@@ -2370,7 +2646,8 @@
                     "type": "string"
                   },
                   "additionalProperties": {}
-                }
+                },
+                "description": "Raw task_deps rows from the dump"
               },
               "task_dep_history": {
                 "type": "array",
@@ -2380,7 +2657,8 @@
                     "type": "string"
                   },
                   "additionalProperties": {}
-                }
+                },
+                "description": "Raw task_dep_history rows from the dump"
               },
               "task_tombstones": {
                 "type": "array",
@@ -2390,7 +2668,8 @@
                     "type": "string"
                   },
                   "additionalProperties": {}
-                }
+                },
+                "description": "Raw task_tombstones rows from the dump"
               },
               "task_allocator": {
                 "type": "array",
@@ -2400,7 +2679,8 @@
                     "type": "string"
                   },
                   "additionalProperties": {}
-                }
+                },
+                "description": "Raw task_allocator rows from the dump"
               },
               "task_id_anomalies": {
                 "type": "array",
@@ -2410,7 +2690,8 @@
                     "type": "string"
                   },
                   "additionalProperties": {}
-                }
+                },
+                "description": "Raw task_id_anomalies rows from the dump"
               },
               "readiness_checks": {
                 "type": "array",
@@ -2420,7 +2701,8 @@
                     "type": "string"
                   },
                   "additionalProperties": {}
-                }
+                },
+                "description": "Raw readiness_checks rows from the dump"
               },
               "readiness_requirement_snapshots": {
                 "type": "array",
@@ -2430,7 +2712,8 @@
                     "type": "string"
                   },
                   "additionalProperties": {}
-                }
+                },
+                "description": "Raw readiness_requirement_snapshots rows from the dump"
               },
               "requirements": {
                 "type": "array",
@@ -2440,7 +2723,8 @@
                     "type": "string"
                   },
                   "additionalProperties": {}
-                }
+                },
+                "description": "Raw requirements rows from the dump"
               },
               "task_criteria": {
                 "type": "array",
@@ -2450,7 +2734,8 @@
                     "type": "string"
                   },
                   "additionalProperties": {}
-                }
+                },
+                "description": "Raw task_criteria rows from the dump"
               },
               "sessions": {
                 "type": "array",
@@ -2460,7 +2745,8 @@
                     "type": "string"
                   },
                   "additionalProperties": {}
-                }
+                },
+                "description": "Raw sessions rows from the dump"
               },
               "session_checkpoints": {
                 "type": "array",
@@ -2470,7 +2756,8 @@
                     "type": "string"
                   },
                   "additionalProperties": {}
-                }
+                },
+                "description": "Raw session_checkpoints rows from the dump"
               },
               "session_refs": {
                 "type": "array",
@@ -2480,7 +2767,8 @@
                     "type": "string"
                   },
                   "additionalProperties": {}
-                }
+                },
+                "description": "Raw session_refs rows from the dump"
               },
               "session_close_requests": {
                 "type": "array",
@@ -2490,7 +2778,8 @@
                     "type": "string"
                   },
                   "additionalProperties": {}
-                }
+                },
+                "description": "Raw session_close_requests rows from the dump"
               },
               "decisions": {
                 "type": "array",
@@ -2500,7 +2789,8 @@
                     "type": "string"
                   },
                   "additionalProperties": {}
-                }
+                },
+                "description": "Raw decisions rows from the dump"
               },
               "session_log": {
                 "type": "array",
@@ -2510,7 +2800,8 @@
                     "type": "string"
                   },
                   "additionalProperties": {}
-                }
+                },
+                "description": "Raw session_log rows from the dump"
               },
               "handoff_sections": {
                 "type": "array",
@@ -2520,7 +2811,8 @@
                     "type": "string"
                   },
                   "additionalProperties": {}
-                }
+                },
+                "description": "Raw handoff_sections rows from the dump"
               },
               "plan_sections": {
                 "type": "array",
@@ -2530,7 +2822,8 @@
                     "type": "string"
                   },
                   "additionalProperties": {}
-                }
+                },
+                "description": "Raw plan_sections rows from the dump"
               },
               "facts": {
                 "type": "array",
@@ -2540,7 +2833,8 @@
                     "type": "string"
                   },
                   "additionalProperties": {}
-                }
+                },
+                "description": "Raw facts rows from the dump"
               },
               "fact_confirmations": {
                 "type": "array",
@@ -2550,7 +2844,8 @@
                     "type": "string"
                   },
                   "additionalProperties": {}
-                }
+                },
+                "description": "Raw fact_confirmations rows from the dump"
               },
               "fact_events": {
                 "type": "array",
@@ -2560,7 +2855,8 @@
                     "type": "string"
                   },
                   "additionalProperties": {}
-                }
+                },
+                "description": "Raw fact_events rows from the dump"
               },
               "entities": {
                 "type": "array",
@@ -2570,7 +2866,8 @@
                     "type": "string"
                   },
                   "additionalProperties": {}
-                }
+                },
+                "description": "Raw entities rows from the dump"
               },
               "links": {
                 "type": "array",
@@ -2580,7 +2877,8 @@
                     "type": "string"
                   },
                   "additionalProperties": {}
-                }
+                },
+                "description": "Raw links rows from the dump"
               },
               "reviews": {
                 "type": "array",
@@ -2590,7 +2888,8 @@
                     "type": "string"
                   },
                   "additionalProperties": {}
-                }
+                },
+                "description": "Raw reviews rows from the dump"
               },
               "review_findings": {
                 "type": "array",
@@ -2600,7 +2899,8 @@
                     "type": "string"
                   },
                   "additionalProperties": {}
-                }
+                },
+                "description": "Raw review_findings rows from the dump"
               },
               "review_refutations": {
                 "type": "array",
@@ -2610,7 +2910,8 @@
                     "type": "string"
                   },
                   "additionalProperties": {}
-                }
+                },
+                "description": "Raw review_refutations rows from the dump"
               },
               "review_checks": {
                 "type": "array",
@@ -2620,7 +2921,8 @@
                     "type": "string"
                   },
                   "additionalProperties": {}
-                }
+                },
+                "description": "Raw review_checks rows from the dump"
               },
               "review_coverage": {
                 "type": "array",
@@ -2630,7 +2932,8 @@
                     "type": "string"
                   },
                   "additionalProperties": {}
-                }
+                },
+                "description": "Raw review_coverage rows from the dump"
               },
               "review_criteria": {
                 "type": "array",
@@ -2640,7 +2943,8 @@
                     "type": "string"
                   },
                   "additionalProperties": {}
-                }
+                },
+                "description": "Raw review_criteria rows from the dump"
               }
             },
             "required": [
@@ -2677,7 +2981,8 @@
               "review_checks",
               "review_coverage",
               "review_criteria"
-            ]
+            ],
+            "description": "Dump payload produced by harness_export; includes project identity and all raw table rows"
           },
           "mode": {
             "type": "string",
@@ -2685,7 +2990,8 @@
               "replace",
               "merge",
               "preview"
-            ]
+            ],
+            "description": "Import mode: replace wipes data tables first, merge adds missing rows to a compatible store, preview reports per-table changes without writing"
           },
           "confirmProjectId": {
             "description": "Explicit confirmation for replace into a non-empty store with a different project identity: pass the dump project.id",
@@ -2698,7 +3004,11 @@
         ],
         "$schema": "http://json-schema.org/draft-07/schema#"
       },
-      "annotations": null
+      "annotations": {
+        "destructiveHint": true,
+        "idempotentHint": false,
+        "openWorldHint": false
+      }
     },
     {
       "name": "project_doctor",
@@ -2713,25 +3023,33 @@
             "description": "Optional client-supplied drift metadata (safe labels, files, versions, capabilities, tasks/reviews); compared without filesystem access or edits"
           },
           "workspace": {
+            "description": "Client-supplied workspace label for drift checks",
             "type": "string"
           },
           "branch": {
+            "description": "Client-supplied branch label for drift checks",
             "type": "string"
           },
           "head": {
+            "description": "Client-supplied head/revision label",
             "type": "string"
           },
           "worktree": {
+            "description": "Client-supplied worktree label",
             "type": "string"
           },
-          "files": {},
+          "files": {
+            "description": "Client-supplied file metadata map/array for drift checks"
+          },
           "missingFiles": {
+            "description": "Client-supplied paths the client believes are missing",
             "type": "array",
             "items": {
               "type": "string"
             }
           },
           "versions": {
+            "description": "Client-supplied version map",
             "type": "object",
             "propertyNames": {
               "type": "string"
@@ -2741,42 +3059,61 @@
             }
           },
           "capabilities": {
+            "description": "Client-supplied capability list",
             "type": "array",
             "items": {
               "type": "string"
             }
           },
           "taskRefs": {
+            "description": "Task refs the client believes are active",
             "type": "array",
             "items": {
               "type": "string"
             }
           },
           "reviewRefs": {
+            "description": "Review refs the client believes are active",
             "type": "array",
             "items": {
               "type": "string"
             }
           },
           "tasks": {
+            "description": "Client-supplied task metadata",
             "type": "array",
             "items": {}
           },
           "reviews": {
+            "description": "Client-supplied review metadata",
             "type": "array",
             "items": {}
           },
-          "current": {},
-          "restart": {},
-          "restartExpected": {},
-          "expectedRestart": {},
-          "restartAdvice": {},
-          "handoffRestart": {}
+          "current": {
+            "description": "Client-supplied current state snapshot"
+          },
+          "restart": {
+            "description": "Client-supplied restart metadata"
+          },
+          "restartExpected": {
+            "description": "Client-supplied expected restart metadata"
+          },
+          "expectedRestart": {
+            "description": "Alias for restartExpected"
+          },
+          "restartAdvice": {
+            "description": "Client-supplied restart advice"
+          },
+          "handoffRestart": {
+            "description": "Client-supplied handoff restart metadata"
+          }
         },
         "$schema": "http://json-schema.org/draft-07/schema#"
       },
       "annotations": {
-        "readOnlyHint": true
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "openWorldHint": false
       }
     },
     {
@@ -2802,7 +3139,9 @@
         "$schema": "http://json-schema.org/draft-07/schema#"
       },
       "annotations": {
-        "readOnlyHint": true
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "openWorldHint": false
       }
     },
     {
@@ -2856,6 +3195,7 @@
             "type": "object",
             "properties": {
               "versions": {
+                "description": "Client-supplied version map",
                 "type": "object",
                 "propertyNames": {
                   "type": "string"
@@ -2865,12 +3205,14 @@
                 }
               },
               "capabilities": {
+                "description": "Client-supplied capability list",
                 "type": "array",
                 "items": {
                   "type": "string"
                 }
               },
               "files": {
+                "description": "Client-supplied file metadata",
                 "anyOf": [
                   {
                     "type": "array",
@@ -2884,30 +3226,36 @@
                           "type": "object",
                           "properties": {
                             "path": {
+                              "description": "Relative file path label",
                               "type": "string"
                             },
                             "file": {
+                              "description": "Alias for path",
                               "type": "string"
                             },
                             "exists": {
+                              "description": "Whether the path exists; null when unknown",
                               "type": [
                                 "boolean",
                                 "null"
                               ]
                             },
                             "present": {
+                              "description": "Alias for exists; null when unknown",
                               "type": [
                                 "boolean",
                                 "null"
                               ]
                             },
                             "missing": {
+                              "description": "Whether the path is missing; null when unknown",
                               "type": [
                                 "boolean",
                                 "null"
                               ]
                             },
                             "status": {
+                              "description": "Optional client status label for the path",
                               "type": "string"
                             }
                           }
@@ -2958,30 +3306,36 @@
                       "type": "object",
                       "properties": {
                         "path": {
+                          "description": "Relative file path label",
                           "type": "string"
                         },
                         "file": {
+                          "description": "Alias for path",
                           "type": "string"
                         },
                         "exists": {
+                          "description": "Whether the path exists; null when unknown",
                           "type": [
                             "boolean",
                             "null"
                           ]
                         },
                         "present": {
+                          "description": "Alias for exists; null when unknown",
                           "type": [
                             "boolean",
                             "null"
                           ]
                         },
                         "missing": {
+                          "description": "Whether the path is missing; null when unknown",
                           "type": [
                             "boolean",
                             "null"
                           ]
                         },
                         "status": {
+                          "description": "Optional client status label for the path",
                           "type": "string"
                         }
                       }
@@ -3001,7 +3355,11 @@
         },
         "$schema": "http://json-schema.org/draft-07/schema#"
       },
-      "annotations": null
+      "annotations": {
+        "destructiveHint": false,
+        "idempotentHint": false,
+        "openWorldHint": false
+      }
     },
     {
       "name": "session_checkpoint",
@@ -3054,6 +3412,7 @@
             "type": "object",
             "properties": {
               "versions": {
+                "description": "Client-supplied version map",
                 "type": "object",
                 "propertyNames": {
                   "type": "string"
@@ -3063,12 +3422,14 @@
                 }
               },
               "capabilities": {
+                "description": "Client-supplied capability list",
                 "type": "array",
                 "items": {
                   "type": "string"
                 }
               },
               "files": {
+                "description": "Client-supplied file metadata",
                 "anyOf": [
                   {
                     "type": "array",
@@ -3082,30 +3443,36 @@
                           "type": "object",
                           "properties": {
                             "path": {
+                              "description": "Relative file path label",
                               "type": "string"
                             },
                             "file": {
+                              "description": "Alias for path",
                               "type": "string"
                             },
                             "exists": {
+                              "description": "Whether the path exists; null when unknown",
                               "type": [
                                 "boolean",
                                 "null"
                               ]
                             },
                             "present": {
+                              "description": "Alias for exists; null when unknown",
                               "type": [
                                 "boolean",
                                 "null"
                               ]
                             },
                             "missing": {
+                              "description": "Whether the path is missing; null when unknown",
                               "type": [
                                 "boolean",
                                 "null"
                               ]
                             },
                             "status": {
+                              "description": "Optional client status label for the path",
                               "type": "string"
                             }
                           }
@@ -3156,30 +3523,36 @@
                       "type": "object",
                       "properties": {
                         "path": {
+                          "description": "Relative file path label",
                           "type": "string"
                         },
                         "file": {
+                          "description": "Alias for path",
                           "type": "string"
                         },
                         "exists": {
+                          "description": "Whether the path exists; null when unknown",
                           "type": [
                             "boolean",
                             "null"
                           ]
                         },
                         "present": {
+                          "description": "Alias for exists; null when unknown",
                           "type": [
                             "boolean",
                             "null"
                           ]
                         },
                         "missing": {
+                          "description": "Whether the path is missing; null when unknown",
                           "type": [
                             "boolean",
                             "null"
                           ]
                         },
                         "status": {
+                          "description": "Optional client status label for the path",
                           "type": "string"
                         }
                       }
@@ -3202,7 +3575,11 @@
         ],
         "$schema": "http://json-schema.org/draft-07/schema#"
       },
-      "annotations": null
+      "annotations": {
+        "destructiveHint": false,
+        "idempotentHint": false,
+        "openWorldHint": false
+      }
     },
     {
       "name": "session_get",
@@ -3221,7 +3598,9 @@
         "$schema": "http://json-schema.org/draft-07/schema#"
       },
       "annotations": {
-        "readOnlyHint": true
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "openWorldHint": false
       }
     },
     {
@@ -3231,9 +3610,11 @@
         "type": "object",
         "properties": {
           "taskId": {
+            "description": "Filter by task id",
             "type": "string"
           },
           "state": {
+            "description": "Filter by effective state (open = active + interrupted)",
             "type": "string",
             "enum": [
               "active",
@@ -3243,18 +3624,22 @@
             ]
           },
           "limit": {
+            "description": "Page size (default 20, max 100)",
             "type": "integer",
             "minimum": 1,
             "maximum": 100
           },
           "cursor": {
+            "description": "Opaque continuation cursor from a previous session_list nextCursor",
             "type": "string"
           }
         },
         "$schema": "http://json-schema.org/draft-07/schema#"
       },
       "annotations": {
-        "readOnlyHint": true
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "openWorldHint": false
       }
     },
     {
@@ -3294,18 +3679,23 @@
             "type": "object",
             "properties": {
               "workspace": {
+                "description": "Workspace label; Optional safe relative label (no absolute paths, traversal, drive letters or URLs)",
                 "type": "string"
               },
               "branch": {
+                "description": "Branch label; Optional safe relative label (no absolute paths, traversal, drive letters or URLs)",
                 "type": "string"
               },
               "head": {
+                "description": "Head/revision label; Optional safe relative label (no absolute paths, traversal, drive letters or URLs)",
                 "type": "string"
               },
               "worktree": {
+                "description": "Worktree label; Optional safe relative label (no absolute paths, traversal, drive letters or URLs)",
                 "type": "string"
               },
               "versions": {
+                "description": "Client-supplied version map",
                 "type": "object",
                 "propertyNames": {
                   "type": "string"
@@ -3315,12 +3705,14 @@
                 }
               },
               "capabilities": {
+                "description": "Client-supplied capability list",
                 "type": "array",
                 "items": {
                   "type": "string"
                 }
               },
               "files": {
+                "description": "Client-supplied file metadata",
                 "anyOf": [
                   {
                     "type": "array",
@@ -3334,30 +3726,36 @@
                           "type": "object",
                           "properties": {
                             "path": {
+                              "description": "Relative file path label",
                               "type": "string"
                             },
                             "file": {
+                              "description": "Alias for path",
                               "type": "string"
                             },
                             "exists": {
+                              "description": "Whether the path exists; null when unknown",
                               "type": [
                                 "boolean",
                                 "null"
                               ]
                             },
                             "present": {
+                              "description": "Alias for exists; null when unknown",
                               "type": [
                                 "boolean",
                                 "null"
                               ]
                             },
                             "missing": {
+                              "description": "Whether the path is missing; null when unknown",
                               "type": [
                                 "boolean",
                                 "null"
                               ]
                             },
                             "status": {
+                              "description": "Optional client status label for the path",
                               "type": "string"
                             }
                           }
@@ -3375,38 +3773,57 @@
                 ]
               },
               "missingFiles": {
+                "description": "Client-supplied paths the client believes are missing",
                 "type": "array",
                 "items": {
                   "type": "string"
                 }
               },
               "tasks": {
+                "description": "Client-supplied task metadata",
                 "type": "array",
                 "items": {}
               },
               "reviews": {
+                "description": "Client-supplied review metadata",
                 "type": "array",
                 "items": {}
               },
               "taskRefs": {
+                "description": "Task refs the client believes are active",
                 "type": "array",
                 "items": {
                   "type": "string"
                 }
               },
               "reviewRefs": {
+                "description": "Review refs the client believes are active",
                 "type": "array",
                 "items": {
                   "type": "string"
                 }
               },
-              "current": {},
-              "restart": {},
-              "restartExpected": {},
-              "expectedRestart": {},
-              "restartAdvice": {},
-              "restart_advice": {},
-              "handoffRestart": {}
+              "current": {
+                "description": "Client-supplied current state snapshot"
+              },
+              "restart": {
+                "description": "Client-supplied restart metadata"
+              },
+              "restartExpected": {
+                "description": "Client-supplied expected restart metadata"
+              },
+              "expectedRestart": {
+                "description": "Alias for restartExpected"
+              },
+              "restartAdvice": {
+                "description": "Client-supplied restart advice"
+              },
+              "restart_advice": {
+                "description": "Alias for restartAdvice"
+              },
+              "handoffRestart": {
+                "description": "Client-supplied handoff restart metadata"
+              }
             }
           },
           "versions": {
@@ -3441,30 +3858,36 @@
                       "type": "object",
                       "properties": {
                         "path": {
+                          "description": "Relative file path label",
                           "type": "string"
                         },
                         "file": {
+                          "description": "Alias for path",
                           "type": "string"
                         },
                         "exists": {
+                          "description": "Whether the path exists; null when unknown",
                           "type": [
                             "boolean",
                             "null"
                           ]
                         },
                         "present": {
+                          "description": "Alias for exists; null when unknown",
                           "type": [
                             "boolean",
                             "null"
                           ]
                         },
                         "missing": {
+                          "description": "Whether the path is missing; null when unknown",
                           "type": [
                             "boolean",
                             "null"
                           ]
                         },
                         "status": {
+                          "description": "Optional client status label for the path",
                           "type": "string"
                         }
                       }
@@ -3482,41 +3905,51 @@
             ]
           },
           "missingFiles": {
+            "description": "Client-supplied paths the client believes are missing",
             "type": "array",
             "items": {
               "type": "string"
             }
           },
           "taskRefs": {
+            "description": "Task refs the client believes are active",
             "type": "array",
             "items": {
               "type": "string"
             }
           },
           "reviewRefs": {
+            "description": "Review refs the client believes are active",
             "type": "array",
             "items": {
               "type": "string"
             }
           },
           "tasks": {
+            "description": "Client-supplied task metadata",
             "type": "array",
             "items": {}
           },
           "reviews": {
+            "description": "Client-supplied review metadata",
             "type": "array",
             "items": {}
           },
           "taskMetadata": {
+            "description": "Client-supplied task metadata",
             "type": "array",
             "items": {}
           },
           "reviewMetadata": {
+            "description": "Client-supplied review metadata",
             "type": "array",
             "items": {}
           },
-          "fileMetadata": {},
+          "fileMetadata": {
+            "description": "Client-supplied file metadata"
+          },
           "versionMetadata": {
+            "description": "Client-supplied version map",
             "type": "object",
             "propertyNames": {
               "type": "string"
@@ -3526,22 +3959,37 @@
             }
           },
           "capabilityMetadata": {
+            "description": "Client-supplied capability list",
             "type": "array",
             "items": {
               "type": "string"
             }
           },
-          "current": {},
-          "restart": {},
-          "restartExpected": {},
-          "expectedRestart": {},
-          "restartAdvice": {},
-          "handoffRestart": {}
+          "current": {
+            "description": "Client-supplied current state snapshot"
+          },
+          "restart": {
+            "description": "Client-supplied restart metadata"
+          },
+          "restartExpected": {
+            "description": "Client-supplied expected restart metadata"
+          },
+          "expectedRestart": {
+            "description": "Alias for restartExpected"
+          },
+          "restartAdvice": {
+            "description": "Client-supplied restart advice"
+          },
+          "handoffRestart": {
+            "description": "Client-supplied handoff restart metadata"
+          }
         },
         "$schema": "http://json-schema.org/draft-07/schema#"
       },
       "annotations": {
-        "readOnlyHint": true
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "openWorldHint": false
       }
     },
     {
@@ -3563,6 +4011,7 @@
             "description": "One condensed outcome line; max 300 characters"
           },
           "handoffChanges": {
+            "description": "Optional handoff section changes (set/append) applied in the same transaction",
             "anyOf": [
               {
                 "type": "array",
@@ -3656,6 +4105,7 @@
             ]
           },
           "handoff": {
+            "description": "Alias for handoffChanges",
             "anyOf": [
               {
                 "type": "array",
@@ -3754,15 +4204,18 @@
             "items": {
               "anyOf": [
                 {
-                  "type": "string"
+                  "type": "string",
+                  "description": "Evidence ref string (e.g. fact:F12 or a check name)"
                 },
                 {
                   "type": "object",
                   "properties": {
                     "ref": {
-                      "type": "string"
+                      "type": "string",
+                      "description": "Evidence ref string"
                     },
                     "kind": {
+                      "description": "Optional evidence ref kind label",
                       "type": "string"
                     }
                   },
@@ -3779,15 +4232,18 @@
             "items": {
               "anyOf": [
                 {
-                  "type": "string"
+                  "type": "string",
+                  "description": "Evidence ref string (e.g. fact:F12 or a check name)"
                 },
                 {
                   "type": "object",
                   "properties": {
                     "ref": {
-                      "type": "string"
+                      "type": "string",
+                      "description": "Evidence ref string"
                     },
                     "kind": {
+                      "description": "Optional evidence ref kind label",
                       "type": "string"
                     }
                   },
@@ -3804,15 +4260,18 @@
             "items": {
               "anyOf": [
                 {
-                  "type": "string"
+                  "type": "string",
+                  "description": "Evidence ref string (e.g. fact:F12 or a check name)"
                 },
                 {
                   "type": "object",
                   "properties": {
                     "ref": {
-                      "type": "string"
+                      "type": "string",
+                      "description": "Evidence ref string"
                     },
                     "kind": {
+                      "description": "Optional evidence ref kind label",
                       "type": "string"
                     }
                   },
@@ -3824,15 +4283,19 @@
             }
           },
           "taskTransition": {
+            "description": "Optional gated task transition applied in the same transaction",
             "type": "object",
             "properties": {
               "taskId": {
+                "description": "Task id to transition (shorthand; alias id)",
                 "type": "string"
               },
               "id": {
+                "description": "Alias for taskId",
                 "type": "string"
               },
               "status": {
+                "description": "Target task status: todo, in-progress, blocked, done or cancelled",
                 "type": "string",
                 "enum": [
                   "todo",
@@ -3843,12 +4306,15 @@
                 ]
               },
               "blockedReason": {
+                "description": "Required when the target status is blocked; cleared when leaving blocked",
                 "type": "string"
               },
               "headSha": {
+                "description": "Reviewed commit SHA used for done transitions under the review gate",
                 "type": "string"
               },
               "diffHash": {
+                "description": "Reviewed diff fingerprint used for done transitions under the review gate",
                 "type": "string"
               },
               "claimToken": {
@@ -3866,12 +4332,15 @@
             "type": "object",
             "properties": {
               "taskId": {
+                "description": "Task id to transition (shorthand; alias id)",
                 "type": "string"
               },
               "id": {
+                "description": "Alias for taskId",
                 "type": "string"
               },
               "status": {
+                "description": "Target task status: todo, in-progress, blocked, done or cancelled",
                 "type": "string",
                 "enum": [
                   "todo",
@@ -3882,12 +4351,15 @@
                 ]
               },
               "blockedReason": {
+                "description": "Required when the target status is blocked; cleared when leaving blocked",
                 "type": "string"
               },
               "headSha": {
+                "description": "Reviewed commit SHA used for done transitions under the review gate",
                 "type": "string"
               },
               "diffHash": {
+                "description": "Reviewed diff fingerprint used for done transitions under the review gate",
                 "type": "string"
               },
               "claimToken": {
@@ -3905,12 +4377,15 @@
             "type": "object",
             "properties": {
               "taskId": {
+                "description": "Task id to transition (shorthand; alias id)",
                 "type": "string"
               },
               "id": {
+                "description": "Alias for taskId",
                 "type": "string"
               },
               "status": {
+                "description": "Target task status: todo, in-progress, blocked, done or cancelled",
                 "type": "string",
                 "enum": [
                   "todo",
@@ -3921,12 +4396,15 @@
                 ]
               },
               "blockedReason": {
+                "description": "Required when the target status is blocked; cleared when leaving blocked",
                 "type": "string"
               },
               "headSha": {
+                "description": "Reviewed commit SHA used for done transitions under the review gate",
                 "type": "string"
               },
               "diffHash": {
+                "description": "Reviewed diff fingerprint used for done transitions under the review gate",
                 "type": "string"
               },
               "claimToken": {
@@ -3940,9 +4418,11 @@
             }
           },
           "taskId": {
+            "description": "Shorthand for taskTransition.taskId",
             "type": "string"
           },
           "status": {
+            "description": "Shorthand for taskTransition.status",
             "type": "string",
             "enum": [
               "todo",
@@ -3953,12 +4433,15 @@
             ]
           },
           "blockedReason": {
+            "description": "Shorthand for taskTransition.blockedReason",
             "type": "string"
           },
           "headSha": {
+            "description": "Shorthand for taskTransition.headSha",
             "type": "string"
           },
           "diffHash": {
+            "description": "Shorthand for taskTransition.diffHash",
             "type": "string"
           },
           "claimToken": {
@@ -3977,7 +4460,11 @@
         ],
         "$schema": "http://json-schema.org/draft-07/schema#"
       },
-      "annotations": null
+      "annotations": {
+        "destructiveHint": true,
+        "idempotentHint": true,
+        "openWorldHint": false
+      }
     }
   ],
   "resources": [

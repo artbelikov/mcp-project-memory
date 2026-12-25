@@ -20,7 +20,13 @@ import {
   TASK_NEXT_MAX_BYTES,
   TASK_PAGE_MAX_BYTES,
 } from '../response.js'
-import { asToolResult, guard } from '../support.js'
+import {
+  ADDITIVE_ANNOTATIONS,
+  asToolResult,
+  DESTRUCTIVE_ANNOTATIONS,
+  guard,
+  READ_ONLY_ANNOTATIONS,
+} from '../support.js'
 
 const idSchema = z
   .string()
@@ -36,7 +42,9 @@ const specSchema = z
 const blockedReasonSchema = z
   .string()
   .describe('Required when status is "blocked"; cleared automatically when leaving blocked')
-const statusSchema = z.enum(TASK_STATUSES)
+const statusSchema = z
+  .enum(TASK_STATUSES)
+  .describe('Task status: todo, in-progress, blocked, done or cancelled')
 const headShaSchema = z
   .string()
   .refine((value) => value.trim().length > 0, { message: 'must not be empty or whitespace' })
@@ -77,7 +85,7 @@ export function registerTaskTools(server: McpServer, store: HarnessStore): void 
       title: 'Next task to work on',
       description:
         'Resolve the work queue: `next` is the recommended task (first todo task whose dependencies are done or cancelled), `ready` lists unblocked todo tasks (bounded; `readyTotal` reports the full count and `truncated` marks any budget/queue cut), and `blockedOn` exposes the highest-ranked todo task that still waits on dependencies with a bounded unmet summary (`unmetTotal`/`truncated` when cut; statuses stay valid enum values). Projections omit spec bodies; use task_get for full specs, claim/attention details and review obligations. Use after session_resume when resolving the queue or picking the next task, and implement exactly the resumed/selected task unless the handoff overrides it.',
-      annotations: { readOnlyHint: true },
+      annotations: READ_ONLY_ANNOTATIONS,
     },
     guard(() => {
       const raw = store.tasks.next()
@@ -138,7 +146,7 @@ export function registerTaskTools(server: McpServer, store: HarnessStore): void 
           .optional()
           .describe('Opaque continuation cursor from a previous task_list nextCursor'),
       },
-      annotations: { readOnlyHint: true },
+      annotations: READ_ONLY_ANNOTATIONS,
     },
     guard(
       (args: {
@@ -176,7 +184,7 @@ export function registerTaskTools(server: McpServer, store: HarnessStore): void 
       description:
         'Fetch a single task (active or archived): the full record including its long-form spec (goal/scope/acceptance criteria as markdown), archivedAt when historical, plus both dependency directions (`dependsOn`, `dependents`), criteria, review/readiness summaries, claim lease and `attention` items (expired claim, knowledge conflicts, stale handoff, missing review checks, review/readiness gaps) with the same actionable codes/commands as project_doctor and session_resume. Archived tasks remain addressable here and retain their readiness drill and review evidence.',
       inputSchema: { id: idSchema },
-      annotations: { readOnlyHint: true },
+      annotations: READ_ONLY_ANNOTATIONS,
     },
     guard((args: { id: string }) => {
       const detail = store.tasks.detail(args.id)
@@ -203,6 +211,7 @@ export function registerTaskTools(server: McpServer, store: HarnessStore): void 
         owner: ownerSchema,
         ttlMs: ttlMsSchema,
       },
+      annotations: ADDITIVE_ANNOTATIONS,
     },
     guard((args: { taskId: string; owner?: string; ttlMs?: number }) =>
       asToolResult(store.claims.claim(args)),
@@ -221,6 +230,7 @@ export function registerTaskTools(server: McpServer, store: HarnessStore): void 
         token: tokenAliasSchema,
         ttlMs: ttlMsSchema,
       },
+      annotations: ADDITIVE_ANNOTATIONS,
     },
     guard((args: { taskId: string; claimToken?: string; token?: string; ttlMs?: number }) =>
       asToolResult(
@@ -244,6 +254,7 @@ export function registerTaskTools(server: McpServer, store: HarnessStore): void 
         claimToken: claimTokenSchema,
         token: tokenAliasSchema,
       },
+      annotations: ADDITIVE_ANNOTATIONS,
     },
     guard((args: { taskId: string; claimToken?: string; token?: string }) =>
       asToolResult(
@@ -266,6 +277,7 @@ export function registerTaskTools(server: McpServer, store: HarnessStore): void 
         owner: ownerSchema,
         ttlMs: ttlMsSchema,
       },
+      annotations: DESTRUCTIVE_ANNOTATIONS,
     },
     guard((args: { taskId: string; owner?: string; ttlMs?: number }) =>
       asToolResult(store.claims.reclaim(args)),
@@ -285,6 +297,7 @@ export function registerTaskTools(server: McpServer, store: HarnessStore): void 
         status: statusSchema.optional(),
         blockedReason: blockedReasonSchema.optional(),
       },
+      annotations: ADDITIVE_ANNOTATIONS,
     },
     guard(
       (args: {
@@ -328,6 +341,7 @@ export function registerTaskTools(server: McpServer, store: HarnessStore): void 
         claimToken: claimTokenSchema,
         token: tokenAliasSchema,
       },
+      annotations: DESTRUCTIVE_ANNOTATIONS,
     },
     guard(
       (args: {
@@ -358,10 +372,16 @@ export function registerTaskTools(server: McpServer, store: HarnessStore): void 
         'Archive a task instead of deleting it (the task_delete name is kept for compatibility). The task row, spec, dependency history, readiness drills, reviews and citations remain stored, and archived tasks leave task_next, default task_list and overview active counts while remaining readable with task_get. The task number and slug are never reused. Non-force refuses while active tasks still depend on it; force releases those active dependency edges and reports releasedDependents. Document the plan change with decision_append.',
       inputSchema: {
         id: idSchema,
-        force: z.boolean().optional(),
+        force: z
+          .boolean()
+          .optional()
+          .describe(
+            "Release active dependents' dependency edges when true; refuses while active dependents remain when omitted or false",
+          ),
         claimToken: claimTokenSchema,
         token: tokenAliasSchema,
       },
+      annotations: DESTRUCTIVE_ANNOTATIONS,
     },
     guard((args: { id: string; force?: boolean; claimToken?: string; token?: string }) =>
       asToolResult(
@@ -378,10 +398,13 @@ export function registerTaskTools(server: McpServer, store: HarnessStore): void 
         'Replace the complete dependency set of a task (empty array clears every edge). Accepts an error pointing at unknown tasks, archived tasks, self-references, and dependency cycles. Keep the graph accurate so task_next stays honest.',
       inputSchema: {
         id: idSchema,
-        dependsOn: z.array(idSchema),
+        dependsOn: z
+          .array(idSchema)
+          .describe('Complete dependency set of task ids; empty array clears all edges'),
         claimToken: claimTokenSchema,
         token: tokenAliasSchema,
       },
+      annotations: DESTRUCTIVE_ANNOTATIONS,
     },
     guard((args: { id: string; dependsOn: string[]; claimToken?: string; token?: string }) =>
       asToolResult(

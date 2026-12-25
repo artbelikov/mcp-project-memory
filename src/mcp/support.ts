@@ -1,6 +1,36 @@
 import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js'
 import { HarnessError } from '../errors.js'
 
+export const READ_ONLY_ANNOTATIONS = {
+  readOnlyHint: true,
+  destructiveHint: false,
+  openWorldHint: false,
+} as const
+
+export const ADDITIVE_ANNOTATIONS = {
+  destructiveHint: false,
+  idempotentHint: false,
+  openWorldHint: false,
+} as const
+
+export const DESTRUCTIVE_ANNOTATIONS = {
+  destructiveHint: true,
+  idempotentHint: false,
+  openWorldHint: false,
+} as const
+
+export const IDEMPOTENT_ADDITIVE_ANNOTATIONS = {
+  destructiveHint: false,
+  idempotentHint: true,
+  openWorldHint: false,
+} as const
+
+export const IDEMPOTENT_DESTRUCTIVE_ANNOTATIONS = {
+  destructiveHint: true,
+  idempotentHint: true,
+  openWorldHint: false,
+} as const
+
 export function asToolResult(value: unknown): CallToolResult {
   return { content: [{ type: 'text', text: JSON.stringify(value, null, 2) }] }
 }

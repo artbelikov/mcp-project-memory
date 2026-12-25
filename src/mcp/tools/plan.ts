@@ -6,7 +6,13 @@ import {
   MAX_SECTION_ID_LENGTH,
   MAX_SECTION_TITLE_LENGTH,
 } from '../../util.js'
-import { asTextResult, asToolResult, guard } from '../support.js'
+import {
+  asTextResult,
+  asToolResult,
+  DESTRUCTIVE_ANNOTATIONS,
+  guard,
+  READ_ONLY_ANNOTATIONS,
+} from '../support.js'
 
 const sectionIdSchema = z
   .string()
@@ -19,7 +25,7 @@ export function registerPlanTools(server: McpServer, store: HarnessStore): void 
       title: 'List plan sections',
       description:
         'Outline the plan: every section with id, title, content size and last update, in reading order. Use plan_get for full section text; do not assume the plan lives in a file — this IS the plan.',
-      annotations: { readOnlyHint: true },
+      annotations: READ_ONLY_ANNOTATIONS,
     },
     guard(() => asToolResult({ sections: store.plan.list() })),
   )
@@ -30,7 +36,7 @@ export function registerPlanTools(server: McpServer, store: HarnessStore): void 
       title: 'Get plan section',
       description: 'Fetch one full plan section (markdown content plus position metadata) by id.',
       inputSchema: { id: sectionIdSchema },
-      annotations: { readOnlyHint: true },
+      annotations: READ_ONLY_ANNOTATIONS,
     },
     guard((args: { id: string }) => asToolResult(store.plan.get(args.id))),
   )
@@ -53,6 +59,7 @@ export function registerPlanTools(server: McpServer, store: HarnessStore): void 
           .optional()
           .describe('Existing section id to insert behind (create only)'),
       },
+      annotations: DESTRUCTIVE_ANNOTATIONS,
     },
     guard((args: { id: string; title: string; content: string; after?: string }) =>
       asToolResult(store.plan.put(args)),
@@ -66,6 +73,7 @@ export function registerPlanTools(server: McpServer, store: HarnessStore): void 
       description:
         'Remove one plan section by id; relative order of the remaining sections is preserved.',
       inputSchema: { id: sectionIdSchema },
+      annotations: DESTRUCTIVE_ANNOTATIONS,
     },
     guard((args: { id: string }) => asToolResult(store.plan.delete(args.id))),
   )
@@ -76,7 +84,7 @@ export function registerPlanTools(server: McpServer, store: HarnessStore): void 
       title: 'Export plan markdown',
       description:
         'Export the whole plan as a single markdown document (sections in order) — for humans, for review agents, or to bootstrap a fresh repo before the harness is installed there.',
-      annotations: { readOnlyHint: true },
+      annotations: READ_ONLY_ANNOTATIONS,
     },
     guard(() => asTextResult(store.plan.export())),
   )

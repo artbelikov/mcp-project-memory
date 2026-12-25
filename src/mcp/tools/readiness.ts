@@ -10,7 +10,7 @@ import {
   MAX_READINESS_OUT_OF_SCOPE_LENGTH,
   MAX_READINESS_SERVE_LENGTH,
 } from '../../util.js'
-import { asToolResult, guard } from '../support.js'
+import { ADDITIVE_ANNOTATIONS, asToolResult, guard, READ_ONLY_ANNOTATIONS } from '../support.js'
 
 const taskIdSchema = z
   .string()
@@ -64,6 +64,7 @@ export function registerReadinessTools(server: McpServer, store: HarnessStore): 
           .describe('Owner claim token; required while the task has an active claim lease'),
         token: z.string().optional().describe('Alias for claimToken'),
       },
+      annotations: ADDITIVE_ANNOTATIONS,
     },
     guard((args: ReadinessInput & { token?: string }) =>
       asToolResult({
@@ -83,7 +84,7 @@ export function registerReadinessTools(server: McpServer, store: HarnessStore): 
       description:
         "Fetch a task's latest readiness drill plus the start gate: `record` (null when never recorded; includes selected `criteria` IDs for structured tasks or null for legacy fallback), `blockers` (`readiness-required` when missing, `readiness-stale` when the task spec or criteria changed after the drill) and `canStart`. Read-only. The reviewer at the exit gate compares this brief-back against the actual diff.",
       inputSchema: { taskId: taskIdSchema },
-      annotations: { readOnlyHint: true },
+      annotations: READ_ONLY_ANNOTATIONS,
     },
     guard((args: { taskId: string }) =>
       asToolResult({

@@ -19,7 +19,15 @@ import {
   MAX_SEARCH_QUERY_LENGTH,
 } from '../../util.js'
 import { buildBoundedPage, LIST_PAGE_MAX_BYTES } from '../response.js'
-import { asToolResult, guard } from '../support.js'
+import {
+  ADDITIVE_ANNOTATIONS,
+  asToolResult,
+  DESTRUCTIVE_ANNOTATIONS,
+  guard,
+  IDEMPOTENT_ADDITIVE_ANNOTATIONS,
+  IDEMPOTENT_DESTRUCTIVE_ANNOTATIONS,
+  READ_ONLY_ANNOTATIONS,
+} from '../support.js'
 
 export function registerKnowledgeTools(server: McpServer, store: HarnessStore): void {
   server.registerTool(
@@ -27,21 +35,40 @@ export function registerKnowledgeTools(server: McpServer, store: HarnessStore): 
     {
       title: 'Record knowledge fact',
       description:
-        'Record a durable piece of project knowledge the moment you discover it — a gotcha, an observed API behavior, an insight, or a note (title ≤160 chars, body ≤8000 chars). A stable F-number is auto-assigned and IMMUTABLE; the log is append-only. Use `decision_append` instead for binding rules/choices with rationale; facts are observations and quirks, and they LINK to the things they are about. `kind`: gotcha | api-fact | insight | note. `origin`: user (stated by a human) or agent (inferred by you, default) — user facts rank higher. `confidence` 0..1 down-ranks uncertain inferences. Pass `links` to attach relations in the same call (e.g. {rel:"affects", dst:"entity:storage-layer"}, {rel:"discovered-in", dst:"task:T3"}); dst is a typed ref fact:F1 | decision:D5 | task:T3 | plan:scope | entity:name (entities are auto-created, name ≤120 chars). `supersedes` retires an older fact by reference instead of editing history. `validFrom`/`validTo` (YYYY-MM-DD) bound when the fact is true; expired and superseded facts are hidden from search by default. Optional `subject`/`attribute`/`value` (all three together) and `environment` give explicit conflict metadata: same subject+attribute+environment with overlapping validity and different values is flagged as a conflict, never merged; different environments or non-overlapping periods stay distinct. The result includes `similar` existing facts — check them and supersede rather than duplicating.',
+        'Record a durable piece of project knowledge when you discover it — a gotcha, an observed API behavior, an insight or a note (title ≤160 chars, body ≤8000 chars). A stable F-number is auto-assigned and immutable; the log is append-only. Use `decision_append` for binding rules/choices with rationale; facts are observations and quirks that link to the things they are about. Schema fields document kind, origin, confidence, task link, links, supersession and validity dates. Explicit subject/attribute/value conflict metadata follows one subject+attribute+environment rule: overlapping validity with different values flags a conflict, never merges; different environments or periods stay distinct. The result includes `similar` existing facts — check them and supersede rather than duplicating.',
       inputSchema: {
-        kind: z.enum(FACT_KINDS),
+        kind: z.enum(FACT_KINDS).describe(`Fact kind: ${FACT_KINDS.join(', ')}`),
         title: z
           .string()
           .describe(`Short fact headline; non-empty, max ${MAX_FACT_TITLE_LENGTH} characters`),
         body: z
           .string()
           .describe(`The observation itself; non-empty, max ${MAX_FACT_BODY_LENGTH} characters`),
-        origin: z.enum(FACT_ORIGINS).optional(),
-        confidence: z.number().min(0).max(1).optional(),
-        taskId: z.string().optional(),
-        supersedes: z.string().optional(),
-        validFrom: z.string().optional(),
-        validTo: z.string().optional(),
+        origin: z
+          .enum(FACT_ORIGINS)
+          .optional()
+          .describe(`Provenance: ${FACT_ORIGINS.join(' or ')} (user facts rank higher)`),
+        confidence: z
+          .number()
+          .min(0)
+          .max(1)
+          .optional()
+          .describe('Confidence score 0..1; lower values down-rank uncertain inferences'),
+        taskId: z.string().optional().describe('Optional task id this fact relates to (e.g. T3)'),
+        supersedes: z
+          .string()
+          .optional()
+          .describe(
+            'Optional older fact ref (F-number) that this new fact supersedes; the predecessor becomes hidden from default search/context but remains in history',
+          ),
+        validFrom: z
+          .string()
+          .optional()
+          .describe('ISO date YYYY-MM-DD when the fact becomes valid'),
+        validTo: z
+          .string()
+          .optional()
+          .describe('ISO date YYYY-MM-DD when the fact stops being valid'),
         subject: z
           .string()
           .optional()
@@ -75,8 +102,10 @@ export function registerKnowledgeTools(server: McpServer, store: HarnessStore): 
                 .describe('Typed ref: fact:F1 | decision:D5 | task:T3 | plan:scope | entity:name'),
             }),
           )
+          .describe('Optional typed graph links to attach in the same call')
           .optional(),
       },
+      annotations: DESTRUCTIVE_ANNOTATIONS,
     },
     guard(
       (args: {
@@ -104,8 +133,8 @@ export function registerKnowledgeTools(server: McpServer, store: HarnessStore): 
       title: 'Get fact',
       description:
         'Fetch one fact by its exact F-number, including its body, provenance, validity window, explicit conflict metadata and `conflictsWith` refs, lifecycle markers (`status`, `expired`, `future`, `superseded`, `disputed`, `qualified`), what it supersedes, every typed link touching it, its append-only event history (dispute/qualify/supersede/resolve), and its confirmation history (all `fact_confirm` re-verifications with `lastConfirmedAt`).',
-      inputSchema: { ref: z.string() },
-      annotations: { readOnlyHint: true },
+      inputSchema: { ref: z.string().describe('Exact F-number of the fact (e.g. F12)') },
+      annotations: READ_ONLY_ANNOTATIONS,
     },
     guard((args: { ref: string }) => asToolResult(store.facts.detail(args.ref))),
   )
@@ -125,6 +154,7 @@ export function registerKnowledgeTools(server: McpServer, store: HarnessStore): 
             `Optional evidence for the re-confirmation; max ${MAX_FACT_NOTE_LENGTH} characters`,
           ),
       },
+      annotations: ADDITIVE_ANNOTATIONS,
     },
     guard((args: { ref: string; note?: string }) =>
       asToolResult(store.facts.confirm(args.ref, args.note)),
@@ -136,8 +166,8 @@ export function registerKnowledgeTools(server: McpServer, store: HarnessStore): 
     {
       title: 'Knowledge health',
       description:
-        'Report knowledge-base hygiene: `orphanFacts` (nothing links to them and they touch no task or supersede chain), `duplicatePairs` (facts whose titles match each other both ways — supersede instead of keeping both; scanned across the 100 newest facts, max 50 pairs), `unusedEntities` (entities with no edges), and `staleFacts` (not re-confirmed for 90+ days — re-confirm or supersede them). Lists are capped at 100 samples; counts are exact except duplicates. Run it when the base feels noisy or before a big recording session.',
-      annotations: { readOnlyHint: true },
+        'Report knowledge-base hygiene: `orphanFacts` (nothing links to them and they touch no task or supersede chain), `duplicatePairs` (facts whose titles match each other both ways — supersede instead of keeping both; scanned across the 100 newest facts, max 50 pairs), `unusedEntities` (entities with no edges), and `staleFacts` (not re-confirmed for 90+ days — re-confirm or supersede them). Lists are capped at 100 samples; counts are exact except duplicates. Run it when the base feels noisy or before a big recording session. Scope: knowledge-base hygiene only. Boundary: for store-wide diagnostics use `project_doctor`; for review-gate hygiene use `review_health`.',
+      annotations: READ_ONLY_ANNOTATIONS,
     },
     guard(() => asToolResult(store.facts.health())),
   )
@@ -148,7 +178,11 @@ export function registerKnowledgeTools(server: McpServer, store: HarnessStore): 
       title: 'Merge entities',
       description:
         'Merge two entity nodes (`entity:from` → `entity:to`): every link pointing at or from `from` is moved to `to` (duplicates collapse, self-loops drop), then `from` is deleted. Both entities must already exist. Use it to fold aliases (`storage-layer` vs `storage layer`) that auto-creation split apart. The merge is atomic.',
-      inputSchema: { from: z.string(), to: z.string() },
+      inputSchema: {
+        from: z.string().describe('Entity name to merge from (deleted after its links are moved)'),
+        to: z.string().describe('Entity name to merge into (must already exist)'),
+      },
+      annotations: DESTRUCTIVE_ANNOTATIONS,
     },
     guard((args: { from: string; to: string }) =>
       asToolResult(store.graph.mergeEntities(args.from, args.to)),
@@ -160,27 +194,53 @@ export function registerKnowledgeTools(server: McpServer, store: HarnessStore): 
     {
       title: 'Search knowledge',
       description:
-        'Ranked full-text search over the knowledge base (FTS5 + bm25, porter-stemmed, so "polling" matches "polls", and Unicode terms such as 搜索 reach FTS; non-Latin substrings also match). Exact F-number queries resolve first; entity `alias-of` graph links and alias phrases expand recall for aliases and paraphrases, while stemming stays lexical. Results are bounded projections: each fact carries a body preview (≤200 chars, bodyChars, bodyTruncated), a snippet, rank, conflict metadata (`subject`/`attribute`/`value`/`environment`, `conflict`, `conflictsWith`), and distinct lifecycle markers (`status`, `stale`, `needsVerification`, `expired`, `future`, `superseded`, `disputed`, `qualified`) — use fact_get for the full body, links, events and confirmations. Conflicting facts with the same subject+attribute+environment and overlapping validity are flagged separately, never merged; different environments or periods stay distinct. User-stated and high-confidence facts rank above uncertain agent inferences; facts superseded by a currently valid successor and expired facts are hidden by default. `includeSuperseded` keeps date-valid history, `includeExpired` adds expired/future facts, and `includeHistory` returns every row with status flags. Filter by kind, origin, taskId, or entity (aliases resolve through `alias-of`). Deterministic pagination: pass limit and follow nextCursor (legacy offset still works); total counts matches and truncated marks a shortened response. Omit query to list recent facts; a non-empty query is ≤120 chars. Consult this BEFORE touching a component or repeating an investigation — the answer may already be recorded.',
+        'Ranked full-text search over the knowledge base (FTS5 + bm25, porter-stemmed; Unicode terms and non-Latin substrings match). Exact F-number queries resolve first; entity alias links and alias phrases expand recall. Results are bounded projections with body preview (≤200 chars), snippet, rank, conflict metadata and lifecycle markers; use fact_get for full body, links, events and confirmations. Conflicting facts with the same subject+attribute+environment and overlapping validity are flagged separately, never merged; different environments or periods stay distinct; user-stated and high-confidence facts rank above uncertain inferences. Superseded and expired facts are hidden by default; includeSuperseded keeps date-valid history, includeExpired adds expired/future facts, includeHistory returns every row with status flags. Filter by kind, origin, taskId or entity. Deterministic pagination: pass limit and follow nextCursor (legacy offset still works); total counts matches and truncated marks a shortened response. Omit query to list recent facts; query ≤120 chars. Consult this before touching a component or repeating an investigation — the answer may already be recorded. Boundary: use fact_search for fact-only ranked retrieval with history/expiry filters; use `search` for cross-record lookup across tasks, decisions, plan sections and facts.',
       inputSchema: {
         query: z
           .string()
           .optional()
           .describe(`Search terms; max ${MAX_SEARCH_QUERY_LENGTH} characters when present`),
-        kind: z.enum(FACT_KINDS).optional(),
-        origin: z.enum(FACT_ORIGINS).optional(),
-        taskId: z.string().optional(),
-        entity: z.string().optional(),
-        includeSuperseded: z.boolean().optional(),
-        includeExpired: z.boolean().optional(),
-        includeHistory: z.boolean().optional(),
-        limit: z.number().int().min(1).max(50).optional(),
-        offset: z.number().int().min(0).optional(),
+        kind: z
+          .enum(FACT_KINDS)
+          .optional()
+          .describe(`Filter by fact kind: ${FACT_KINDS.join(', ')}`),
+        origin: z
+          .enum(FACT_ORIGINS)
+          .optional()
+          .describe(`Filter by fact origin: ${FACT_ORIGINS.join(' or ')}`),
+        taskId: z.string().optional().describe('Filter facts linked to this task id (e.g. T3)'),
+        entity: z
+          .string()
+          .optional()
+          .describe('Filter by entity name; aliases resolve through alias-of links'),
+        includeSuperseded: z
+          .boolean()
+          .optional()
+          .describe('Include facts superseded by a currently valid successor (date-valid history)'),
+        includeExpired: z.boolean().optional().describe('Include expired or future-dated facts'),
+        includeHistory: z
+          .boolean()
+          .optional()
+          .describe('Return every row including superseded, expired and future with status flags'),
+        limit: z
+          .number()
+          .int()
+          .min(1)
+          .max(50)
+          .optional()
+          .describe('Page size (default 10, max 50)'),
+        offset: z
+          .number()
+          .int()
+          .min(0)
+          .optional()
+          .describe('Legacy zero-based offset; prefer nextCursor pagination'),
         cursor: z
           .string()
           .optional()
           .describe('Opaque continuation cursor from a previous fact_search nextCursor'),
       },
-      annotations: { readOnlyHint: true },
+      annotations: READ_ONLY_ANNOTATIONS,
     },
     guard(
       (args: {
@@ -226,9 +286,13 @@ export function registerKnowledgeTools(server: McpServer, store: HarnessStore): 
         note: z
           .string()
           .describe(`Why the fact is disputed; max ${MAX_FACT_NOTE_LENGTH} characters`),
-        origin: z.enum(FACT_ORIGINS).optional(),
+        origin: z
+          .enum(FACT_ORIGINS)
+          .optional()
+          .describe(`Provenance of the dispute: ${FACT_ORIGINS.join(' or ')}`),
         targetRef: z.string().optional().describe('Optional conflicting fact ref'),
       },
+      annotations: ADDITIVE_ANNOTATIONS,
     },
     guard((args: { ref: string; note: string; origin?: FactOrigin; targetRef?: string }) =>
       asToolResult(store.facts.dispute(args.ref, args.note, args)),
@@ -246,12 +310,16 @@ export function registerKnowledgeTools(server: McpServer, store: HarnessStore): 
         note: z
           .string()
           .describe(`Qualification or caveat; max ${MAX_FACT_NOTE_LENGTH} characters`),
-        origin: z.enum(FACT_ORIGINS).optional(),
+        origin: z
+          .enum(FACT_ORIGINS)
+          .optional()
+          .describe(`Provenance of the qualification: ${FACT_ORIGINS.join(' or ')}`),
         environment: z
           .string()
           .optional()
           .describe('Optional environment the qualification applies to'),
       },
+      annotations: ADDITIVE_ANNOTATIONS,
     },
     guard((args: { ref: string; note: string; origin?: FactOrigin; environment?: string }) =>
       asToolResult(store.facts.qualify(args.ref, args.note, args)),
@@ -269,8 +337,12 @@ export function registerKnowledgeTools(server: McpServer, store: HarnessStore): 
         note: z
           .string()
           .describe(`Why the dispute is resolved; max ${MAX_FACT_NOTE_LENGTH} characters`),
-        origin: z.enum(FACT_ORIGINS).optional(),
+        origin: z
+          .enum(FACT_ORIGINS)
+          .optional()
+          .describe(`Provenance of the resolution: ${FACT_ORIGINS.join(' or ')}`),
       },
+      annotations: ADDITIVE_ANNOTATIONS,
     },
     guard((args: { ref: string; note: string; origin?: FactOrigin }) =>
       asToolResult(store.facts.resolve(args.ref, args.note, args)),
@@ -290,8 +362,12 @@ export function registerKnowledgeTools(server: McpServer, store: HarnessStore): 
           .string()
           .optional()
           .describe(`Optional supersession note; max ${MAX_FACT_NOTE_LENGTH} characters`),
-        origin: z.enum(FACT_ORIGINS).optional(),
+        origin: z
+          .enum(FACT_ORIGINS)
+          .optional()
+          .describe(`Provenance of the supersession: ${FACT_ORIGINS.join(' or ')}`),
       },
+      annotations: DESTRUCTIVE_ANNOTATIONS,
     },
     guard((args: { ref: string; supersededBy: string; note?: string; origin?: FactOrigin }) =>
       asToolResult(store.facts.supersede(args.ref, args.supersededBy, args)),
@@ -306,9 +382,17 @@ export function registerKnowledgeTools(server: McpServer, store: HarnessStore): 
         'Read fact history including expired, future, superseded, disputed and qualified records with distinct status flags. Optionally scope to one `ref` to get its events; otherwise returns bounded newest facts and append-only events (dispute/qualify/supersede/resolve).',
       inputSchema: {
         ref: z.string().optional().describe('Optional exact F-number to scope the history'),
-        limit: z.number().int().min(1).max(200).optional(),
+        limit: z
+          .number()
+          .int()
+          .min(1)
+          .max(200)
+          .optional()
+          .describe(
+            'Maximum rows per list (facts and events separately) when no ref is given; ignored when ref scopes one fact (max 200)',
+          ),
       },
-      annotations: { readOnlyHint: true },
+      annotations: READ_ONLY_ANNOTATIONS,
     },
     guard((args: { ref?: string; limit?: number }) => asToolResult(store.facts.history(args))),
   )
@@ -332,6 +416,7 @@ export function registerKnowledgeTools(server: McpServer, store: HarnessStore): 
           .string()
           .describe('Typed ref: fact:F1 | decision:D5 | task:T3 | plan:scope | entity:name'),
       },
+      annotations: IDEMPOTENT_ADDITIVE_ANNOTATIONS,
     },
     guard((args: { src: string; rel: string; dst: string }) =>
       asToolResult(store.graph.link(args.src, args.rel, args.dst)),
@@ -357,6 +442,7 @@ export function registerKnowledgeTools(server: McpServer, store: HarnessStore): 
           .string()
           .describe('Typed ref: fact:F1 | decision:D5 | task:T3 | plan:scope | entity:name'),
       },
+      annotations: IDEMPOTENT_DESTRUCTIVE_ANNOTATIONS,
     },
     guard((args: { src: string; rel: string; dst: string }) =>
       asToolResult(store.graph.unlink(args.src, args.rel, args.dst)),
@@ -370,11 +456,20 @@ export function registerKnowledgeTools(server: McpServer, store: HarnessStore): 
       description:
         'Walk the project knowledge graph from a start node (kind:id) up to `depth` hops (1-5, default 2) in `direction` both|out|in. Returns the reachable nodes with labels and the edges among them — e.g. start at entity:storage-layer to see every fact, decision and task that touches it, or start at fact:F1 to see what it relates to. Use for impact questions ("what do we know about this component?") instead of grepping.',
       inputSchema: {
-        start: z.string(),
-        depth: z.number().int().min(1).max(5).optional(),
-        direction: z.enum(TRAVERSAL_DIRECTIONS).optional(),
+        start: z.string().describe('Start node as kind:id (e.g. entity:storage-layer or fact:F1)'),
+        depth: z
+          .number()
+          .int()
+          .min(1)
+          .max(5)
+          .optional()
+          .describe('Maximum traversal hops 1-5 (default 2)'),
+        direction: z
+          .enum(TRAVERSAL_DIRECTIONS)
+          .optional()
+          .describe(`Traversal direction: ${TRAVERSAL_DIRECTIONS.join(', ')}`),
       },
-      annotations: { readOnlyHint: true },
+      annotations: READ_ONLY_ANNOTATIONS,
     },
     guard((args: { start: string; depth?: number; direction?: TraversalDirection }) =>
       asToolResult(store.graph.neighbourhood(args.start, args.depth, args.direction)),

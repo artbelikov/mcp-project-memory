@@ -7,7 +7,7 @@ import {
   MAX_CRITERION_TEXT_LENGTH,
   MAX_REQUIREMENT_TEXT_LENGTH,
 } from '../../util.js'
-import { asToolResult, guard } from '../support.js'
+import { asToolResult, DESTRUCTIVE_ANNOTATIONS, guard, READ_ONLY_ANNOTATIONS } from '../support.js'
 
 const taskIdSchema = z
   .string()
@@ -29,6 +29,7 @@ export function registerCriteriaTools(server: McpServer, store: HarnessStore): v
           .string()
           .describe(`Requirement text; non-empty, max ${MAX_REQUIREMENT_TEXT_LENGTH} chars`),
       },
+      annotations: DESTRUCTIVE_ANNOTATIONS,
     },
     guard((args: { ref?: string; text: string }) => asToolResult(store.requirements.set(args))),
   )
@@ -39,7 +40,7 @@ export function registerCriteriaTools(server: McpServer, store: HarnessStore): v
       title: 'List requirements',
       description:
         'List every registered plan requirement (R-ref plus requirement text) in numeric order. Read-only.',
-      annotations: { readOnlyHint: true },
+      annotations: READ_ONLY_ANNOTATIONS,
     },
     guard(() => asToolResult({ requirements: store.requirements.list() })),
   )
@@ -58,6 +59,7 @@ export function registerCriteriaTools(server: McpServer, store: HarnessStore): v
               text: z.string().describe('Criterion text'),
             }),
           )
+          .describe('Criterion entries: stable per-task AC refs with criterion text')
           .min(1),
         claimToken: z
           .string()
@@ -65,6 +67,7 @@ export function registerCriteriaTools(server: McpServer, store: HarnessStore): v
           .describe('Owner claim token; required while the task has an active claim lease'),
         token: z.string().optional().describe('Alias for claimToken'),
       },
+      annotations: DESTRUCTIVE_ANNOTATIONS,
     },
     guard(
       (args: {
@@ -89,7 +92,7 @@ export function registerCriteriaTools(server: McpServer, store: HarnessStore): v
       description:
         'Fetch a task’s active structured acceptance criteria, retired historical criteria (preserved for old readiness/review citations), and criteria hash (empty active criteria means the task uses legacy markdown/quote readiness). Read-only.',
       inputSchema: { taskId: taskIdSchema },
-      annotations: { readOnlyHint: true },
+      annotations: READ_ONLY_ANNOTATIONS,
     },
     guard((args: { taskId: string }) => {
       store.tasks.get(args.taskId)

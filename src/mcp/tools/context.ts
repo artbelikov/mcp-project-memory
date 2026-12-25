@@ -7,7 +7,7 @@ import {
   CONTEXT_MIN_BUDGET_BYTES,
 } from '../../repositories/context.js'
 import type { HarnessStore } from '../../store.js'
-import { asToolResult, guard } from '../support.js'
+import { asToolResult, guard, READ_ONLY_ANNOTATIONS } from '../support.js'
 
 export function registerContextTools(server: McpServer, store: HarnessStore): void {
   server.registerTool(
@@ -28,7 +28,7 @@ export function registerContextTools(server: McpServer, store: HarnessStore): vo
             `Maximum serialized UTF-8 JSON bytes (default ${CONTEXT_DEFAULT_BUDGET_BYTES})`,
           ),
       },
-      annotations: { readOnlyHint: true },
+      annotations: READ_ONLY_ANNOTATIONS,
     },
     guard((args: { taskId: string; budget?: number }) =>
       asToolResult(buildTaskContext(store, args)),

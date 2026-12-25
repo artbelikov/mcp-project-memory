@@ -216,11 +216,11 @@ describe('response budgets', () => {
       ProfileName,
       { toolCount: number; schemaBytes: number; prettySchemaBytes: number }
     > = {
-      all: { toolCount: 67, schemaBytes: 100640, prettySchemaBytes: 152862 },
-      memory: { toolCount: 36, schemaBytes: 41446, prettySchemaBytes: 59071 },
-      development: { toolCount: 62, schemaBytes: 88072, prettySchemaBytes: 132678 },
-      strict: { toolCount: 63, schemaBytes: 90304, prettySchemaBytes: 135733 },
-      admin: { toolCount: 67, schemaBytes: 100640, prettySchemaBytes: 152862 },
+      all: { toolCount: 67, schemaBytes: 119577, prettySchemaBytes: 178084 },
+      memory: { toolCount: 36, schemaBytes: 49696, prettySchemaBytes: 70102 },
+      development: { toolCount: 62, schemaBytes: 104448, prettySchemaBytes: 154331 },
+      strict: { toolCount: 63, schemaBytes: 107861, prettySchemaBytes: 158862 },
+      admin: { toolCount: 67, schemaBytes: 119577, prettySchemaBytes: 178084 },
     }
     const deltas = (current: {
       toolCount: number
@@ -261,7 +261,7 @@ describe('response budgets', () => {
     console.log(
       `[baseline] ${JSON.stringify({ t18Baseline, measurements, deltas: Object.fromEntries(PROFILE_NAMES.map((profile) => [profile, deltas(expected[profile])])) })}`,
     )
-    expect(expected.all).toEqual({ toolCount: 67, schemaBytes: 100640, prettySchemaBytes: 152862 })
+    expect(expected.all).toEqual({ toolCount: 67, schemaBytes: 119577, prettySchemaBytes: 178084 })
   })
 })
 

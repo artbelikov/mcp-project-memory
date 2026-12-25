@@ -116,11 +116,11 @@ describe('profile prompt and resource consistency', () => {
 
   it('validates profile discovery parity and serialized schema byte budgets', async () => {
     const ceilings: Record<ProfileName, number> = {
-      all: 120_000,
-      memory: 45_000,
-      development: 105_000,
-      strict: 110_000,
-      admin: 120_000,
+      all: 125_000,
+      memory: 52_000,
+      development: 110_000,
+      strict: 115_000,
+      admin: 125_000,
     }
     for (const profile of PROFILE_NAMES) {
       const harness = await createTestHarness({ profile })

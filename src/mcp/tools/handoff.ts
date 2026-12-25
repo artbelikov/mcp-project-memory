@@ -3,20 +3,35 @@ import { z } from 'zod'
 import type { HandoffScopeInput, HandoffWriteOptions } from '../../repositories/handoff.js'
 import type { HarnessStore } from '../../store.js'
 import { MAX_HANDOFF_BODY_LENGTH } from '../../util.js'
-import { asToolResult, guard } from '../support.js'
+import {
+  ADDITIVE_ANNOTATIONS,
+  asToolResult,
+  DESTRUCTIVE_ANNOTATIONS,
+  guard,
+  READ_ONLY_ANNOTATIONS,
+} from '../support.js'
 
 const scopeSchema = z
   .union([
     z.enum(['global', 'project', 'task', 'worktree']),
     z.object({
-      kind: z.enum(['global', 'project', 'task', 'worktree']).optional(),
-      type: z.enum(['global', 'project', 'task', 'worktree']).optional(),
-      scope: z.enum(['global', 'project', 'task', 'worktree']).optional(),
-      id: z.string().optional(),
-      scopeId: z.string().optional(),
-      taskId: z.string().optional(),
-      worktree: z.string().optional(),
-      projectId: z.string().optional(),
+      kind: z
+        .enum(['global', 'project', 'task', 'worktree'])
+        .optional()
+        .describe('Scope kind: global, project, task or worktree'),
+      type: z.enum(['global', 'project', 'task', 'worktree']).optional().describe('Alias for kind'),
+      scope: z
+        .enum(['global', 'project', 'task', 'worktree'])
+        .optional()
+        .describe('Alias for kind'),
+      id: z.string().optional().describe('Alias for scopeId'),
+      scopeId: z
+        .string()
+        .optional()
+        .describe('Safe scope label/id: task id for task scope, worktree/project label otherwise'),
+      taskId: z.string().optional().describe('Task id shorthand for task scope'),
+      worktree: z.string().optional().describe('Safe relative worktree label shorthand'),
+      projectId: z.string().optional().describe('Safe project scope label'),
     }),
   ])
   .optional()
@@ -60,7 +75,7 @@ export function registerHandoffTools(server: McpServer, store: HarnessStore): vo
       description:
         'Read the current handoff block — the authoritative "here is where we are" snapshot the previous working session wrote (last-completed, next-up, blockers, follow-ups…). Without scope it returns existing global sections only; pass scope project/task/worktree (safe labels, no absolute paths) to read effective merged sections with precedence global < project < worktree < task. Each section reports its scope, scopeId, revision, current `length` and the `limit`, so you can size an edit (length + addition) and use expectedRevision before writing. Use session_resume as the single startup read; call handoff_get for the full handoff body or scoped handoff details without duplicating startup calls.',
       inputSchema: { ...scopeFields },
-      annotations: { readOnlyHint: true },
+      annotations: READ_ONLY_ANNOTATIONS,
     },
     guard((args: HandoffScopeInput) => asToolResult(store.handoff.get(args))),
   )
@@ -87,6 +102,7 @@ export function registerHandoffTools(server: McpServer, store: HarnessStore): vo
         claimToken: claimTokenSchema,
         token: tokenAliasSchema,
       },
+      annotations: DESTRUCTIVE_ANNOTATIONS,
     },
     guard(
       (args: {
@@ -136,6 +152,7 @@ export function registerHandoffTools(server: McpServer, store: HarnessStore): vo
         claimToken: claimTokenSchema,
         token: tokenAliasSchema,
       },
+      annotations: ADDITIVE_ANNOTATIONS,
     },
     guard(
       (args: {

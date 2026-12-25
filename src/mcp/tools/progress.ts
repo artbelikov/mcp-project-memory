@@ -10,7 +10,13 @@ import {
   MAX_SESSION_NAME_LENGTH,
 } from '../../util.js'
 import { buildBoundedPage, buildLatestPage, LIST_PAGE_MAX_BYTES } from '../response.js'
-import { asToolResult, guard } from '../support.js'
+import {
+  ADDITIVE_ANNOTATIONS,
+  asToolResult,
+  DESTRUCTIVE_ANNOTATIONS,
+  guard,
+  READ_ONLY_ANNOTATIONS,
+} from '../support.js'
 
 export function registerProgressTools(server: McpServer, store: HarnessStore): void {
   server.registerTool(
@@ -18,7 +24,7 @@ export function registerProgressTools(server: McpServer, store: HarnessStore): v
     {
       title: 'Append session log line',
       description:
-        'Append ONE condensed line to the append-only, cross-session log — never rewritten, never deleted, newest entries land at the bottom. Do this before ending any working session: `session` is a short kebab-style session name (≤80 chars), `outcome` ONE line stating what was done and the resulting state (≤300 chars — keep it terse, this is the most common limit agents hit). date defaults to today in UTC (YYYY-MM-DD) and may be backfilled for past sessions. Optional `sessionId` links the row to a durable session; legacy unscoped rows stay valid with null sessionId.',
+        'Append ONE condensed line to the append-only, cross-session log — never rewritten, never deleted, newest entries land at the bottom. Do this before ending any working session: `session` is a short kebab-style session name (≤80 chars), `outcome` ONE line stating what was done and the resulting state (≤300 chars — keep it terse, this is the most common limit agents hit). date defaults to today in UTC (YYYY-MM-DD) and may be backfilled for past sessions. Optional `sessionId` links the row to a durable session; legacy unscoped rows stay valid with null sessionId. Boundary: use `session_log_add` for standalone lines; use `session_close` to close a session atomically with its outcome, handoff changes, evidence refs, optional task transition and exactly one log line.',
       inputSchema: {
         session: z
           .string()
@@ -43,6 +49,7 @@ export function registerProgressTools(server: McpServer, store: HarnessStore): v
           .describe('Owner claim token; required when taskId has an active claim lease'),
         token: z.string().optional().describe('Alias for claimToken'),
       },
+      annotations: ADDITIVE_ANNOTATIONS,
     },
     guard(
       (args: {
@@ -70,16 +77,25 @@ export function registerProgressTools(server: McpServer, store: HarnessStore): v
       description:
         'Read the append-only session log: the default page is the newest `limit` entries (default 20) in chronological order, optionally filtered by `session` name substring or `taskId`. Follow `nextCursor` (also accepted from `harness://session-log`) to walk older entries under a stable snapshot; `total` counts matches and `truncated` marks a shortened page. Orient yourself on past work here instead of asking the user.',
       inputSchema: {
-        limit: z.number().int().min(1).max(100).optional(),
-        session: z.string().optional(),
-        taskId: z.string().optional(),
-        sessionId: z.string().optional(),
+        limit: z
+          .number()
+          .int()
+          .min(1)
+          .max(100)
+          .optional()
+          .describe('Page size: newest entries to return (default 20, max 100)'),
+        session: z.string().optional().describe('Filter by session name substring'),
+        taskId: z.string().optional().describe('Filter by task id (e.g. T3)'),
+        sessionId: z
+          .string()
+          .optional()
+          .describe('Filter to rows linked to this durable session id'),
         cursor: z
           .string()
           .optional()
           .describe('Opaque older-page cursor from session_log_list or harness://session-log'),
       },
-      annotations: { readOnlyHint: true },
+      annotations: READ_ONLY_ANNOTATIONS,
     },
     guard(
       (args: {
@@ -109,7 +125,7 @@ export function registerProgressTools(server: McpServer, store: HarnessStore): v
     {
       title: 'Record decision',
       description:
-        'Record a durable decision or gotcha. A stable D-number is auto-assigned once (from D1) and is IMMUTABLE — this log is append-only and never renumbered. One record per fact; titles name the behavior concretely ("gateway kills idle long-polls at ~15 s", ≤160 chars), bodies state the binding rule and any accepted trade-off (≤8000 chars). `supersedes` retires an older decision by referencing it instead of editing history; `category` is an open short slug (api-facts, process, architecture, testing…, ≤40 chars). Unknown taskId/supersedes values are rejected.',
+        'Record a durable decision or gotcha. A stable D-number is auto-assigned once (from D1) and is IMMUTABLE — this log is append-only and never renumbered. One record per fact; titles name the behavior concretely ("gateway kills idle long-polls at ~15 s", ≤160 chars), bodies state the binding rule and any accepted trade-off (≤8000 chars). `supersedes` retires an older decision from default retrieval by referencing it instead of editing history; `category` is an open short slug (api-facts, process, architecture, testing…, ≤40 chars). Unknown taskId/supersedes values are rejected.',
       inputSchema: {
         title: z
           .string()
@@ -136,6 +152,7 @@ export function registerProgressTools(server: McpServer, store: HarnessStore): v
           .optional()
           .describe('D-number of the decision this retires (e.g. D5)'),
       },
+      annotations: DESTRUCTIVE_ANNOTATIONS,
     },
     guard(
       (args: {
@@ -155,20 +172,29 @@ export function registerProgressTools(server: McpServer, store: HarnessStore): v
       description:
         'Search and list recorded decisions newest first; optional query (every term must appear in title or body), category, taskId, limit (default 20, max 100) and opaque cursor (also accepted from harness://decisions). Ordinary retrieval excludes decisions superseded by a current successor; pass includeSuperseded: true for the full history. Returns total, nextCursor and truncated with deterministic snapshot pagination; use decision_get for a single full rule body, including superseded originals.',
       inputSchema: {
-        query: z.string().optional(),
-        category: z.string().optional(),
-        taskId: z.string().optional(),
+        query: z
+          .string()
+          .optional()
+          .describe('Search terms; every term must appear in title or body (case-insensitive)'),
+        category: z.string().optional().describe('Filter by category slug'),
+        taskId: z.string().optional().describe('Filter by related task id'),
         includeSuperseded: z
           .boolean()
           .optional()
           .describe('Include decisions superseded by a current successor (history view)'),
-        limit: z.number().int().min(1).max(DECISION_LIST_MAX_LIMIT).optional(),
+        limit: z
+          .number()
+          .int()
+          .min(1)
+          .max(DECISION_LIST_MAX_LIMIT)
+          .optional()
+          .describe(`Page size (default 20, max ${DECISION_LIST_MAX_LIMIT})`),
         cursor: z
           .string()
           .optional()
           .describe('Opaque continuation cursor from decision_list or harness://decisions'),
       },
-      annotations: { readOnlyHint: true },
+      annotations: READ_ONLY_ANNOTATIONS,
     },
     guard(
       (args: {
@@ -200,8 +226,10 @@ export function registerProgressTools(server: McpServer, store: HarnessStore): v
       title: 'Get decision',
       description:
         'Fetch one decision by its exact D-number (for example D79), including body, category, task link and what it supersedes. Exact refs always preserve superseded originals even though ordinary decision_list/search hide them.',
-      inputSchema: { ref: z.string() },
-      annotations: { readOnlyHint: true },
+      inputSchema: {
+        ref: z.string().describe('Exact decision ref like D79'),
+      },
+      annotations: READ_ONLY_ANNOTATIONS,
     },
     guard((args: { ref: string }) => asToolResult(store.decisions.get(args.ref))),
   )
