@@ -8,7 +8,7 @@ It runs locally over standard input and output (stdio). No separate database ser
 
 The assistant records information through MCP tools. The server does not automatically capture chats, scan your repository, or run tests. In strict mode, readiness and review gates check the evidence your client submits; they do not inspect the Git diff or certify correctness.
 
-[Demo](#demo) | [Quick start](#quick-start) | [First session](#first-session) | [Everyday use](#everyday-use) | [How it compares](#how-it-compares) | [Web viewer](#web-viewer) | [Configuration](#configuration) | [Backups](#backups) | [Troubleshooting](#troubleshooting) | [Contributing](#contributing-and-feedback) | [License](#license) | [Support](#support)
+[Demo](#demo) | [Glama](#glama-listing) | [Quick start](#quick-start) | [First session](#first-session) | [Everyday use](#everyday-use) | [How it compares](#how-it-compares) | [Web viewer](#web-viewer) | [Configuration](#configuration) | [Backups](#backups) | [Troubleshooting](#troubleshooting) | [Contributing](#contributing-and-feedback) | [License](#license) | [Support](#support)
 
 ## Demo
 
@@ -26,6 +26,12 @@ _Overview of a synthetic project: the current handoff, completed work, recent de
 _Task detail: readiness and review summary for the synthetic task; the recorded check and completion gate are shown in the demo video._
 
 </details>
+
+## Glama listing
+
+[![Project Memory MCP server](https://glama.ai/mcp/servers/artbelikov/mcp-project-memory/badges/score.svg)](https://glama.ai/mcp/servers/artbelikov/mcp-project-memory)
+
+This server is listed on [Glama](https://glama.ai/mcp/servers/artbelikov/mcp-project-memory), where you can browse its tools and check its quality score, or test it online with the [Glama MCP Inspector](https://glama.ai/mcp/inspector) before installing it.
 
 ## Quick start
 
