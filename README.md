@@ -29,7 +29,7 @@ _Task detail: readiness and review summary for the synthetic task; the recorded 
 
 ## Glama listing
 
-[![Project Memory MCP server](https://glama.ai/mcp/servers/artbelikov/mcp-project-memory/badges/score.svg)](https://glama.ai/mcp/servers/artbelikov/mcp-project-memory)
+[![Project Memory MCP server – quality and maintenance score on Glama](https://glama.ai/mcp/servers/artbelikov/mcp-project-memory/badges/card.svg)](https://glama.ai/mcp/servers/artbelikov/mcp-project-memory)
 
 This server is listed on [Glama](https://glama.ai/mcp/servers/artbelikov/mcp-project-memory), where you can browse its tools and check its quality score, or test it online with the [Glama MCP Inspector](https://glama.ai/mcp/inspector) before installing it.
 
