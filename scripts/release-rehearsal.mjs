@@ -89,7 +89,7 @@ function startDirect(entry, dataDir, env = {}) {
     command: process.execPath,
     args: [entry],
     cwd: repoRoot,
-    env: { DATA_DIR: dataDir, ...env },
+    env: { DATA_DIR: dataDir, HARNESS_PROFILE: 'all', ...env },
   })
 }
 
@@ -576,6 +576,8 @@ try {
             `mpm-rehearsal-${dockerId}-${volume}`,
             '-v',
             `${volume}:/data`,
+            '-e',
+            'HARNESS_PROFILE=all',
             dockerImage,
           ],
           cwd: repoRoot,

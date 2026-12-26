@@ -96,7 +96,7 @@ function waitForBarrierFiles(directory: string, names: readonly string[]): Promi
 }
 
 describe('real stdio server', () => {
-  it('serves production defaults, persists a task and recovers it after restart', async () => {
+  it('serves production gate defaults, persists a task and recovers it after restart', async () => {
     const packageJson = JSON.parse(await readFile(path.join(repoRoot, 'package.json'), 'utf8')) as {
       version: string
     }
@@ -106,7 +106,7 @@ describe('real stdio server', () => {
     let first: StdioSession | undefined
     let second: StdioSession | undefined
     try {
-      first = await startStdioServer(dataDir)
+      first = await startStdioServer(dataDir, { HARNESS_PROFILE: 'all' })
       expect(first.client.getServerVersion()).toMatchObject({
         name: SERVER_NAME,
         version: packageJson.version,
@@ -141,7 +141,7 @@ describe('real stdio server', () => {
       await first.close()
       first = undefined
 
-      second = await startStdioServer(dataDir)
+      second = await startStdioServer(dataDir, { HARNESS_PROFILE: 'all' })
       expect(second.client.getServerVersion()).toMatchObject({
         name: SERVER_NAME,
         version: packageJson.version,
@@ -190,7 +190,7 @@ describe('real stdio server', () => {
     let third: StdioSession | undefined
     let control: DatabaseSync | undefined
     try {
-      first = await startStdioServer(dataDir)
+      first = await startStdioServer(dataDir, { HARNESS_PROFILE: 'development' })
       expect(
         (
           await call(first, 'task_create', {
@@ -229,7 +229,7 @@ describe('real stdio server', () => {
       await first.close()
       first = undefined
 
-      second = await startStdioServer(dataDir)
+      second = await startStdioServer(dataDir, { HARNESS_PROFILE: 'development' })
       const resumed = await call(second, 'session_resume', {})
       expect(resumed.isError).not.toBe(true)
       const resumeText = textOf(resumed)
@@ -298,7 +298,7 @@ describe('real stdio server', () => {
       await second.close()
       second = undefined
 
-      third = await startStdioServer(dataDir)
+      third = await startStdioServer(dataDir, { HARNESS_PROFILE: 'development' })
       const finalResume = await call(third, 'session_resume', { sessionId: 'sess-e2e' })
       expect(finalResume.isError).not.toBe(true)
       const finalBody = JSON.parse(textOf(finalResume)) as {
@@ -332,6 +332,41 @@ describe('real stdio server', () => {
 })
 
 describe('profiles over stdio', () => {
+  it('defaults to core with 20 tools and restores the full surface with HARNESS_PROFILE=all', async () => {
+    const dataDir = await mkdtemp(path.join(tmpdir(), 'mcp-project-memory-stdio-'))
+    let core: StdioSession | undefined
+    let all: StdioSession | undefined
+    try {
+      core = await startStdioServer(dataDir)
+      expect(core.stderr()).toContain('profile=core')
+      const coreTools = await core.client.listTools()
+      expect(coreTools.tools).toHaveLength(20)
+      expect(coreTools.tools.map((tool) => tool.name).sort()).toEqual(
+        [...PROFILE_CAPABILITIES.core.tools].sort(),
+      )
+      const refused = await call(core, 'task_create', { title: 'not advertised' })
+      expect(refused.isError).toBe(true)
+      expect(textOf(refused)).toMatch(/not found/i)
+      const refusedClose = await call(core, 'session_close', {})
+      expect(refusedClose.isError).toBe(true)
+      expect(textOf(refusedClose)).toMatch(/not found/i)
+      await core.close()
+      core = undefined
+
+      all = await startStdioServer(dataDir, { HARNESS_PROFILE: 'all' })
+      expect(all.stderr()).toContain('profile=all')
+      const allTools = await all.client.listTools()
+      expect(allTools.tools).toHaveLength(67)
+      expect(allTools.tools.map((tool) => tool.name).sort()).toEqual(
+        [...PROFILE_CAPABILITIES.all.tools].sort(),
+      )
+    } finally {
+      await core?.close()
+      await all?.close()
+      await rm(dataDir, { recursive: true, force: true })
+    }
+  }, 30_000)
+
   it('advertises only the selected profile and refuses direct calls outside it', async () => {
     const dataDir = await mkdtemp(path.join(tmpdir(), 'mcp-project-memory-stdio-'))
     let memory: StdioSession | undefined
@@ -404,7 +439,7 @@ describe('profiles over stdio', () => {
     let c: StdioSession | undefined
     let d: StdioSession | undefined
     try {
-      const env = { HARNESS_CLOCK_FILE: clockFile }
+      const env = { HARNESS_CLOCK_FILE: clockFile, HARNESS_PROFILE: 'all' }
       const barrierEnv = {
         ...env,
         NODE_OPTIONS: preloadOption,

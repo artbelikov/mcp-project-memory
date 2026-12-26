@@ -396,8 +396,11 @@ describe('bounded resource projections', () => {
 })
 
 describe('MCP profiles', () => {
-  it('selects profiles from config, defaults to all and fails closed on unknown names', () => {
-    expect(resolveConfig({}, path.resolve('E:/repo')).profile).toBe('all')
+  it('selects profiles from config, defaults to core and fails closed on unknown names', () => {
+    expect(resolveConfig({}, path.resolve('E:/repo')).profile).toBe('core')
+    expect(resolveConfig({ HARNESS_PROFILE: '' }, path.resolve('E:/repo')).profile).toBe('core')
+    expect(resolveConfig({ HARNESS_PROFILE: '  ' }, path.resolve('E:/repo')).profile).toBe('core')
+    expect(resolveProfile(undefined)).toBe('core')
     for (const profile of PROFILE_NAMES) {
       expect(resolveConfig({ HARNESS_PROFILE: profile }, path.resolve('E:/repo')).profile).toBe(
         profile,
@@ -407,7 +410,7 @@ describe('MCP profiles', () => {
     expect(() => resolveConfig({ HARNESS_PROFILE: 'superuser' }, path.resolve('E:/repo'))).toThrow(
       /HARNESS_PROFILE/,
     )
-    expect(() => resolveProfile('nope')).toThrow(/all, memory, development, strict, admin/)
+    expect(() => resolveProfile('nope')).toThrow(/all, memory, development, strict, admin, core/)
   })
 
   it('applies strict policy floors without silently lowering configured gates', () => {
@@ -421,7 +424,7 @@ describe('MCP profiles', () => {
       reviewGate: 'enforce',
       readinessGate: 'enforce',
     })
-    for (const profile of ['all', 'memory', 'development', 'admin'] as ProfileName[]) {
+    for (const profile of ['all', 'memory', 'development', 'admin', 'core'] as ProfileName[]) {
       const lower = resolveConfig(
         { HARNESS_PROFILE: profile, HARNESS_REVIEW_GATE: 'off', HARNESS_READINESS_GATE: 'off' },
         cwd,
@@ -473,6 +476,28 @@ describe('MCP profiles', () => {
       } finally {
         await harness.dispose()
       }
+    }
+
+    const core = await createTestHarness({ profile: 'core' })
+    try {
+      const names = (await core.client.listTools()).tools.map((tool) => tool.name)
+      expect(names).toHaveLength(20)
+      expect(names.sort()).toEqual([...PROFILE_CAPABILITIES.core.tools].sort())
+      const refusedCoreCreate = await core.call('task_create', { title: 'refused' })
+      expect(refusedCoreCreate.isError).toBe(true)
+      expect(firstText(refusedCoreCreate)).toMatch(/not found/i)
+      const refusedCoreClose = await core.call('session_close', {})
+      expect(refusedCoreClose.isError).toBe(true)
+      expect(firstText(refusedCoreClose)).toMatch(/not found/i)
+      const refusedCoreTaskList = await core.call('task_list', {})
+      expect(refusedCoreTaskList.isError).toBe(true)
+      expect(firstText(refusedCoreTaskList)).toMatch(/not found/i)
+      const refusedCoreContext = await core.call('context_for_task', {})
+      expect(refusedCoreContext.isError).toBe(true)
+      expect(firstText(refusedCoreContext)).toMatch(/not found/i)
+      expect((await core.call('session_log_list', {})).isError).not.toBe(true)
+    } finally {
+      await core.dispose()
     }
 
     const memory = await createTestHarness({ profile: 'memory' })

@@ -41,6 +41,8 @@ Choose the prebuilt Docker image, a local Docker build, or a Node.js install fro
 
 > **Use a separate volume or data directory for each project.** The examples use `my-app`. Replace it with a stable name for your project. Two clients pointing at the same storage will share tasks, decisions, and handoffs.
 
+In this next version (0.4.0), the server defaults to the `core` profile: 20 memory-first tools with read-only `task_next`/`task_get` views. The published 0.3.0 image and package still default to `all` unless `HARNESS_PROFILE` is set. Set `HARNESS_PROFILE` to `development` or `strict` for task/review/session lifecycle, or `all`/`admin` for the full 67-tool surface and maintenance tools (export, import, merge, `fact_unlink`); `project_doctor` is available in `strict`, `all`, and `admin`. See [Choose a profile](#choose-a-profile).
+
 ### Prebuilt Docker image
 
 > **Release 0.3.0 (2026-12-24):** Published at `ghcr.io/artbelikov/mcp-project-memory:0.3.0` (`linux/amd64`), digest `sha256:0d72d8038983ed13a3f6ff63434fd6266795631f57d02ffcfb6587cabbb222dd`. The configuration below pins that digest; the tag is mutable, while the digest is the reproducible reference. It was verified by anonymous pull and a fresh-container MCP persistence/isolation smoke. See the [v0.3.0 release notes](https://github.com/artbelikov/mcp-project-memory/releases/tag/v0.3.0).
@@ -128,21 +130,21 @@ Reload your MCP client and check that `project-memory` is connected. Try these r
 2. **Leave a note.** Ask: "Use `handoff_append` to add 'Check the checkout flow on mobile' to `next-up`." Substitute a real next step if you prefer.
 3. **Verify persistence.** Restart the client, open a new chat, and ask: "Use `session_resume` to tell me where we left off." You should see the same project ID and your note.
 
-If your client supports MCP prompts, `session-start` guides the assistant through resuming work. To see the readiness and review gates in action, follow the strict workflow in the [demo](#demo) or start with a `development`/`strict` profile.
+If your client supports MCP prompts, the default `core` profile advertises only `plan-review`; `session-start` guides the assistant through resuming work, and the other lifecycle prompts require `development`, `strict`, `all`, or `admin`. To see the readiness and review gates in action, follow the strict workflow in the [demo](#demo) or start with a `development`/`strict` profile.
 
 ## Everyday use
 
 You can ask in plain language. The tool names below help when you want to specify exactly what to read or record.
 
-| Ask your assistant                                                | Tools                                     |
-| ----------------------------------------------------------------- | ----------------------------------------- |
-| What can I work on now, and what's blocked?                       | `task_next`, `task_get`                   |
-| What should I know before changing task T3?                       | `context_for_task`                        |
-| Why did we choose SQLite?                                         | `search`, `decision_list`, `decision_get` |
-| Remember that the staging API times out after 15 seconds.         | `fact_add`                                |
-| Find what we know about staging and flag conflicting information. | `fact_search`, `fact_get`                 |
-| Update just the deployment section of the plan.                   | `plan_get`, `plan_put`                    |
-| Record what passed and leave the remaining checks for tomorrow.   | `session_close` or `handoff_set`          |
+| Ask your assistant                                                | Tools                                                                             |
+| ----------------------------------------------------------------- | --------------------------------------------------------------------------------- |
+| What can I work on now, and what's blocked?                       | `task_next`, `task_get`                                                           |
+| What should I know before changing task T3?                       | `context_for_task` (not in `core`; `memory`/`development`/`strict`/`all`/`admin`) |
+| Why did we choose SQLite?                                         | `search`, `decision_list`, `decision_get`                                         |
+| Remember that the staging API times out after 15 seconds.         | `fact_add`                                                                        |
+| Find what we know about staging and flag conflicting information. | `fact_search`, `fact_get`                                                         |
+| Update just the deployment section of the plan.                   | `plan_get`, `plan_put`                                                            |
+| Record what passed and leave the remaining checks for tomorrow.   | `handoff_set` (or `session_close` in `development`/`strict`/`all`/`admin`)        |
 
 ### Example: resume a feature in a fresh chat
 
@@ -153,16 +155,16 @@ You can ask in plain language. The tool names below help when you want to specif
 
 ### What to record
 
-- **Facts** describe observations. Use `fact_confirm` when you verify one again, `fact_qualify` to add a caveat, or `fact_dispute` and `fact_resolve` when evidence conflicts. `fact_health` flags facts that haven't been confirmed for 90 days.
+- **Facts** describe observations. Use `fact_confirm` when you verify one again, `fact_qualify` to add a caveat, or `fact_dispute` and `fact_resolve` when evidence conflicts. `fact_health` flags facts that haven't been confirmed for 90 days. Those lifecycle tools are available in `memory`, `development`, `strict`, `all`, and `admin`, not `core` (which has `fact_add`, `fact_get`, and `fact_search`).
 - **Decisions** explain a choice and its trade-offs. If a choice changes, use `decision_append` with `supersedes` rather than rewriting the original.
-- **Plans** describe the intended work. Edit one section at a time. Use `plan_export` for a Markdown view of the whole plan.
+- **Plans** describe the intended work. Edit one section at a time. Use `plan_export` for a Markdown view of the whole plan; `plan_export` is available in `memory`, `development`, `strict`, `all`, and `admin`, while `core` exposes `plan_list`, `plan_get`, and `plan_put`.
 - **Handoffs** tell the next session where to start. Use `handoff_append` to add a note or `handoff_set` to replace a section. For concurrent edits, pass the `expectedRevision` from `handoff_get`.
 
 Facts and decisions have permanent references such as `F12` and `D5`. Look up the exact reference to see the original, even after it's superseded. Search uses SQLite full-text matching, not semantic similarity. Link related names with `alias-of` if your team uses several terms for the same thing.
 
 ### Working on a task
 
-With the default profile, or with `development` or `strict`, your assistant can track work from planning through review:
+With the `development` or `strict` profile, your assistant can track work from planning through review:
 
 1. **Resume.** Call `session_resume` once. Pass a `sessionId` to return to a specific session. Use `session_start` for new work or `session_checkpoint` to continue an interrupted session.
 2. **Choose work.** Use `task_next` to find unblocked tasks and `context_for_task` to collect relevant decisions, facts, dependencies, and past findings. Create missing tasks with `task_create` and set dependencies with `task_set_deps`.
@@ -280,12 +282,12 @@ CI runs `pnpm install --frozen-lockfile`, root lint and typecheck, UI lint, type
 
 ## Configuration
 
-The defaults expose all tools, warn about missing readiness evidence, and require verified review evidence for completion.
+In this next version (0.4.0), the server uses the `core` profile by default (memory-first tools with read-only task views), warns about missing readiness evidence, and requires verified review evidence for completion. The published 0.3.0 image and package still default to `all` unless `HARNESS_PROFILE` is set; see [Migrating from the previous default profile](#migrating-from-the-previous-default-profile).
 
 | Variable                 | Default                             | Purpose                                                                                                               |
 | ------------------------ | ----------------------------------- | --------------------------------------------------------------------------------------------------------------------- |
 | `DATA_DIR`               | `./data` locally, `/data` in Docker | Directory containing `harness.db`. Use an absolute path locally to avoid depending on the client's working directory. |
-| `HARNESS_PROFILE`        | `all`                               | Choose which tools, prompts, and resources the client can use.                                                        |
+| `HARNESS_PROFILE`        | `core`                              | Choose which tools, prompts, and resources the client can use.                                                        |
 | `HARNESS_READINESS_GATE` | `warn`                              | Check readiness when moving a task to `in-progress`.                                                                  |
 | `HARNESS_REVIEW_GATE`    | `enforce`                           | Check review evidence when moving a task to `done`.                                                                   |
 
@@ -293,16 +295,46 @@ For Node.js, add variables to the server's `env` object. For Docker, insert a pa
 
 ### Choose a profile
 
-Two useful starting points: **`memory`** is the minimal notes-and-planning setup (facts, decisions, plans, handoffs, and log entries; task/session lifecycle changes are read-only), while **`strict`** enforces both readiness and review gates for teams or tasks that require check evidence. `development` lets you manage tasks and reviews with the default gate modes, and `all` exposes everything. Set `HARNESS_PROFILE` in the server's `env` object for Node.js, or add `"-e", "HARNESS_PROFILE=strict"` before the final image name in Docker `args`. Use `overview` after restarting the server to confirm the effective profile and gates.
+In this next version (0.4.0), the default **`core`** profile is the memory-first starting point: resume and handoff, decisions, facts, plan sections, search, overview, read-only task next/get, and session get and session-log reads/writes. It has no task lifecycle or session lifecycle mutations. **`memory`** adds the fuller knowledge and planning tools (fact lifecycle, plan export/delete, session and criteria reads) while task and session lifecycle changes stay read-only. **`development`** lets you manage tasks, requirements, readiness, reviews, and sessions with the default gate modes. **`strict`** adds `project_doctor` and enforces both readiness and review gates for teams or tasks that require check evidence. **`all`** or **`admin`** exposes the full 67-tool surface, including diagnostics, export, import, entity merging, and link removal. Set `HARNESS_PROFILE` in the server's `env` object for Node.js, or add `"-e", "HARNESS_PROFILE=strict"` before the final image name in Docker `args`. Use `overview` after restarting the server to confirm the effective profile and gates.
 
-| Profile          | Best for                       | What's available                                                                                                    |
-| ---------------- | ------------------------------ | ------------------------------------------------------------------------------------------------------------------- |
-| `memory`         | Notes and planning             | Write facts, decisions, plans, handoffs, and log entries. Read tasks and sessions without changing their lifecycle. |
-| `development`    | Day-to-day coding              | Everything in `memory`, plus task management, requirements, readiness, reviews, and session management.             |
-| `strict`         | Teams that require both checks | `development` plus `project_doctor`, with both gates enforced.                                                      |
-| `all` or `admin` | Full access and maintenance    | All capabilities, including diagnostics, export, import, entity merging, and link removal.                          |
+| Profile                | Best for                       | What's available                                                                                                                                                                                                                   |
+| ---------------------- | ------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `core` (0.4.0 default) | Memory-first starting point    | 20 curated tools: `session_resume`, handoff read/write, decisions, facts, plan sections, `search`, `overview`, `task_next`, `task_get`, `session_log_add`, `session_get`, and `session_log_list`. No lifecycle or claim mutations. |
+| `memory`               | Notes and planning             | Write facts, decisions, plans, handoffs, and log entries; fuller knowledge lifecycle and plan tools. Read tasks and sessions without changing their lifecycle.                                                                     |
+| `development`          | Day-to-day coding              | Everything in `memory`, plus task management, requirements, readiness, reviews, and session management.                                                                                                                            |
+| `strict`               | Teams that require both checks | `development` plus `project_doctor`, with both gates enforced.                                                                                                                                                                     |
+| `all` or `admin`       | Full access and maintenance    | All capabilities, including diagnostics, export, import, entity merging, and link removal.                                                                                                                                         |
 
-Unknown profiles stop startup. Tools excluded by a profile cannot be called directly.
+Profiles cannot lower configured gates. Unknown profiles stop startup. Tools excluded by a profile cannot be called directly.
+
+**Upgrading existing stores:** `core` intentionally exposes no task/session lifecycle or claim tools. Existing stores with in-progress or claimed tasks, readiness/review obligations, or attention items may reference tools available only in `development`, `strict`, `all`, or `admin`; switch to one of those profiles to resolve them.
+
+#### Migrating from the previous default profile
+
+**Default profile change in 0.4.0 (pre-1.0 breaking change):** the default profile in this codebase is now `core`, and the next release (0.4.0) ships that default. The published 0.3.0 image and package still default to `all` unless `HARNESS_PROFILE` is set. To restore the previous 67-tool surface when using 0.4.0, set `HARNESS_PROFILE=all` (or `admin`); `development` (62 tools) and `strict` (63 tools) are partial task/review profiles. If your client relies on `task_create`, session lifecycle, or review tools, choose `all`, `development`, or `strict` as appropriate.
+
+In a Node.js client, add it to the server's `env` object:
+
+```json
+"env": {
+  "HARNESS_PROFILE": "all"
+}
+```
+
+For Docker, insert `"-e", "HARNESS_PROFILE=all"` in `args` **before** the final image name. The `0.4.0` image tag below is for the next release; once 0.4.0 is published, use its published tag or digest:
+
+```json
+"args": [
+  "run",
+  "-i",
+  "--rm",
+  "-v",
+  "mcp-project-memory-my-app:/data",
+  "-e",
+  "HARNESS_PROFILE=all",
+  "ghcr.io/artbelikov/mcp-project-memory:0.4.0"
+]
+```
 
 ### How gates work
 
@@ -327,7 +359,7 @@ For untrusted agents, pair strict mode with CI or a trusted wrapper that runs th
 
 ### Prompts and resources
 
-Clients that support prompts can use `plan-from-requirements`, `plan-review`, `readiness-brief`, `code-review`, `oracle-review`, `review-refute`, `review-triage`, `review-recap`, `task-completion`, and `drift-report` alongside `session-start`.
+Clients that support prompts can use `plan-from-requirements`, `plan-review`, `readiness-brief`, `code-review`, `oracle-review`, `review-refute`, `review-triage`, `review-recap`, `task-completion`, and `drift-report` alongside `session-start`. The default `core` profile advertises only the `plan-review` prompt and the read-only resources `overview`, `tasks`, `task`, `resume`, `session`, `handoff`, `decisions`, `decisions-history`, `fact` (template only, not the `facts` list), `session-log`, and `plan`; `session-start` and the other lifecycle or review prompts and remaining resources require `development`, `strict`, `all`, or `admin`.
 
 For read-only access, start with `harness://resume`, `harness://overview`, `harness://handoff`, or `harness://plan`. Open a specific record with a URI such as `harness://tasks/T3` or `harness://facts/F12`. If a list is truncated, pass its `nextCursor` as `cursor` to the matching list or search tool.
 
@@ -360,14 +392,14 @@ The store runs in SQLite WAL mode and keeps history in the same SQLite database 
 
 ## Troubleshooting
 
-| Symptom                                           | What to check                                                                                                                                                                   |
-| ------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| The server appears to wait when started manually. | This is expected for stdio. Let your MCP client launch it. There's no browser page or listening port.                                                                           |
-| The client can't start the server.                | Check that the client can run `docker` or `node`. For Docker, check the image name and keep `-i`. For Node.js, run `pnpm build` and check the absolute path to `dist/index.js`. |
-| A new chat shows no previous work.                | Compare the project ID with the previous session. Check the volume name or `DATA_DIR` before importing anything.                                                                |
-| A tool is missing.                                | Check `HARNESS_PROFILE`. For example, `memory` doesn't expose `task_create`, and `development` doesn't expose `harness_export`.                                                 |
-| A task won't start or finish.                     | Read `readiness_get` or `review_get` for blockers. Check dependencies, claim ownership, and whether the evidence still matches the task and reviewed changes.                   |
-| You suspect inconsistent records.                 | Run `project_doctor` under `strict`, `all`, or `admin`. It reports issues and recovery steps without modifying data.                                                            |
+| Symptom                                           | What to check                                                                                                                                                                                                                                                                                                                                                                                                                                       |
+| ------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| The server appears to wait when started manually. | This is expected for stdio. Let your MCP client launch it. There's no browser page or listening port.                                                                                                                                                                                                                                                                                                                                               |
+| The client can't start the server.                | Check that the client can run `docker` or `node`. For Docker, check the image name and keep `-i`. For Node.js, run `pnpm build` and check the absolute path to `dist/index.js`.                                                                                                                                                                                                                                                                     |
+| A new chat shows no previous work.                | Compare the project ID with the previous session. Check the volume name or `DATA_DIR` before importing anything.                                                                                                                                                                                                                                                                                                                                    |
+| A tool is missing.                                | Check `HARNESS_PROFILE`. The default `core` profile exposes 20 memory-first tools and no lifecycle or claim mutations; use `development`, `strict`, `all`, or `admin` for `task_create`, readiness/review, and session lifecycle tools. Export/import, `entity_merge`, and `fact_unlink` require `all` or `admin` (`project_doctor` is also in `strict`); `memory` doesn't expose `task_create`, and `development` doesn't expose `harness_export`. |
+| A task won't start or finish.                     | Read `readiness_get` or `review_get` for blockers. Check dependencies, claim ownership, and whether the evidence still matches the task and reviewed changes.                                                                                                                                                                                                                                                                                       |
+| You suspect inconsistent records.                 | Run `project_doctor` under `strict`, `all`, or `admin`. It reports issues and recovery steps without modifying data.                                                                                                                                                                                                                                                                                                                                |
 
 ## Development
 

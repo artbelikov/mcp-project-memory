@@ -13,8 +13,8 @@ made in chat. It is the entry-side sibling of the review gate.
 - `readiness_get` → `readiness_set` — read the latest drill and record a new append-only
   revision. Render the `readiness-brief` prompt for the task-specific template.
 - `task_update({status: "in-progress"})` — the start transition; the gate applies here.
-  Profile `memory` does not advertise readiness/task mutation tools; use `development`
-  or `strict` for this phase.
+  Profiles `core` and `memory` do not advertise readiness or task mutation tools; use
+  `development` or `strict` for this phase.
 
 ## Four questions, four evidence fields
 

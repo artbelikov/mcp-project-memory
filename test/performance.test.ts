@@ -221,6 +221,7 @@ describe('response budgets', () => {
       development: { toolCount: 62, schemaBytes: 104448, prettySchemaBytes: 154331 },
       strict: { toolCount: 63, schemaBytes: 107861, prettySchemaBytes: 158862 },
       admin: { toolCount: 67, schemaBytes: 119577, prettySchemaBytes: 178084 },
+      core: { toolCount: 20, schemaBytes: 35853, prettySchemaBytes: 51958 },
     }
     const deltas = (current: {
       toolCount: number

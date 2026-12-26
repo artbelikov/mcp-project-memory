@@ -16,10 +16,13 @@ import {
 const CWD = path.resolve('E:/repo')
 
 describe('resolveConfig', () => {
-  it('defaults to ./data under the working directory', () => {
+  it('defaults to ./data under the working directory and the core profile', () => {
     const config = resolveConfig({}, CWD)
     expect(config.dataDir).toBe(path.join(CWD, 'data'))
     expect(config.databasePath).toBe(path.join(CWD, 'data', 'harness.db'))
+    expect(config.profile).toBe('core')
+    expect(resolveConfig({ HARNESS_PROFILE: '' }, CWD).profile).toBe('core')
+    expect(resolveConfig({ HARNESS_PROFILE: 'all' }, CWD).profile).toBe('all')
   })
 
   it('resolves a relative DATA_DIR against cwd and honors absolute paths', () => {

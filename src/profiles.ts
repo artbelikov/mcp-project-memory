@@ -1,7 +1,46 @@
 import type { GateMode } from './config.js'
 
-export const PROFILE_NAMES = ['all', 'memory', 'development', 'strict', 'admin'] as const
+export const PROFILE_NAMES = ['all', 'memory', 'development', 'strict', 'admin', 'core'] as const
 export type ProfileName = (typeof PROFILE_NAMES)[number]
+
+const CORE_TOOLS = [
+  'session_resume',
+  'handoff_get',
+  'handoff_set',
+  'handoff_append',
+  'decision_append',
+  'decision_list',
+  'decision_get',
+  'fact_add',
+  'fact_search',
+  'fact_get',
+  'plan_list',
+  'plan_get',
+  'plan_put',
+  'search',
+  'overview',
+  'task_next',
+  'task_get',
+  'session_log_add',
+  'session_get',
+  'session_log_list',
+] as const
+
+const CORE_PROMPTS = ['plan-review'] as const
+
+const CORE_RESOURCES = [
+  'overview',
+  'tasks',
+  'task',
+  'resume',
+  'session',
+  'handoff',
+  'decisions',
+  'decisions-history',
+  'fact',
+  'session-log',
+  'plan',
+] as const
 
 const MEMORY_TOOLS = [
   'task_next',
@@ -121,6 +160,11 @@ export const PROFILE_CAPABILITIES: Record<
   ProfileName,
   { tools: readonly string[]; prompts: readonly string[]; resources: readonly string[] }
 > = {
+  core: {
+    tools: CORE_TOOLS,
+    prompts: CORE_PROMPTS,
+    resources: CORE_RESOURCES,
+  },
   memory: {
     tools: MEMORY_TOOLS,
     prompts: MEMORY_PROMPTS,
@@ -156,10 +200,12 @@ const PROFILE_GATE_FLOOR: Record<ProfileName, { reviewGate: GateMode; readinessG
   development: { reviewGate: 'off', readinessGate: 'off' },
   strict: { reviewGate: 'enforce', readinessGate: 'enforce' },
   admin: { reviewGate: 'off', readinessGate: 'off' },
+  core: { reviewGate: 'off', readinessGate: 'off' },
 }
 
 export function resolveProfile(raw: string | undefined): ProfileName {
-  const value = (raw ?? 'all').trim().toLowerCase()
+  const trimmed = (raw ?? '').trim().toLowerCase()
+  const value = trimmed.length === 0 ? 'core' : trimmed
   if (!PROFILE_NAMES.includes(value as ProfileName)) {
     throw new Error(`HARNESS_PROFILE must be one of ${PROFILE_NAMES.join(', ')}; got "${value}"`)
   }

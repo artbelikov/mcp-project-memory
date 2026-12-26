@@ -63,9 +63,11 @@ export async function createTestHarness(options: TestHarnessOptions = {}): Promi
   )
 }
 
-export async function createProductionHarness(): Promise<TestHarness> {
+export async function createProductionHarness(
+  env: Record<string, string | undefined> = {},
+): Promise<TestHarness> {
   const dataDir = await mkdtemp(path.join(tmpdir(), 'mcp-project-memory-'))
-  return buildTestHarness(resolveConfig({ DATA_DIR: dataDir }, process.cwd()), false)
+  return buildTestHarness(resolveConfig({ ...env, DATA_DIR: dataDir }, process.cwd()), false)
 }
 
 function instrumentDatabase(db: DatabaseSync, trace: TracedQuery[]): void {

@@ -37,8 +37,8 @@ decision it supports rather than duplicating it.
 8. **Clean when noisy.** `fact_health` reports orphans, duplicate-title pairs, unused
    entities and stale facts. Supersede duplicates, confirm/retire stale facts. Admin-only
    cleanup (`entity_merge` alias folding, `fact_unlink` edge removal) is advertised by
-   the `admin`/`all` profiles only; development/memory sessions should record links and
-   corrections instead of calling them.
+   the `admin`/`all` profiles only; `core`, `memory`, and `development` sessions should
+   record links and corrections instead of calling them.
 9. **Assemble bounded context.** `context_for_task` (read-only) combines graph links,
    dependencies, task-linked facts/decisions, readiness-served refs, past review findings
    and component/path/keyword matches under a UTF-8 byte budget with detail handles.

@@ -92,7 +92,7 @@ jobs:
             printf '%s\n' '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"release-check","version":"0"}}}'
             printf '%s\n' '{"jsonrpc":"2.0","method":"notifications/initialized"}'
             printf '%s\n' '{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"task_create","arguments":{"title":"release smoke","spec":"AC: container stdio works"}}}'
-          } | docker run -i --rm -v "$volume:/data" mcp-project-memory:release-check | tee "$log"
+          } | docker run -i --rm -v "$volume:/data" -e HARNESS_PROFILE=all mcp-project-memory:release-check | tee "$log"
           grep -q '"name":"project-memory"' "$log"
           grep -q '"id":2' "$log"
 

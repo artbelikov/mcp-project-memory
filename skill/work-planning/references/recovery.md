@@ -60,12 +60,15 @@ Use durable sessions through the project-memory MCP server:
   Fact conflicts keep both records with `conflictsWith` and `status: "disputed"` /
   `"expired"` / `"superseded"` / `"stale"` markers; resolve with append-only
   dispute/qualify/resolve/supersede events and use `fact_history` for historical rows.
-- Exit profiles: `memory` exposes reads, handoff, plan, decisions, knowledge and
-  `session_resume` but no task mutations/reviews/admin; `development` adds task lifecycle,
-  deps, readiness, review and durable session tools; `strict` adds diagnostics and enforces
-  both gates; `admin`/`all` expose everything including import/export and entity cleanup.
-  Confirm `tools/list` before assuming a tool; calls outside the advertised set are
-  refused.
+- Exit profiles: `core` (default) is memory-first — resume, handoff, decisions, facts,
+  plan, search, overview, read-only `task_next`/`task_get`, `session_get` and
+  `session_log_list`/`session_log_add` — with no task/session lifecycle, claim, or admin
+  mutations; `memory` adds fuller knowledge/planning reads and writes but still no task
+  mutations/reviews/admin; `development` adds task lifecycle, deps, readiness, review and
+  durable session tools; `strict` adds `project_doctor` and enforces both gates;
+  `admin`/`all` (full-surface alias) expose everything including import/export and entity
+  cleanup. Confirm `tools/list` before assuming a tool; calls outside the advertised set
+  are refused.
 
 ## D4 conditional file fallback
 

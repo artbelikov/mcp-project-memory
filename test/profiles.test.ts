@@ -1,8 +1,37 @@
 import { afterEach, describe, expect, it } from 'vitest'
-import { PROFILE_CAPABILITIES, PROFILE_NAMES, type ProfileName } from '../src/profiles.js'
+import {
+  PROFILE_CAPABILITIES,
+  PROFILE_NAMES,
+  type ProfileName,
+  resolveProfile,
+  toolsForProfile,
+} from '../src/profiles.js'
 import { createTestHarness, type TestHarness } from './support.js'
 
 const ALL_TOOL_NAMES: readonly string[] = PROFILE_CAPABILITIES.admin.tools
+
+const CORE_TOOL_NAMES = [
+  'session_resume',
+  'handoff_get',
+  'handoff_set',
+  'handoff_append',
+  'decision_append',
+  'decision_list',
+  'decision_get',
+  'fact_add',
+  'fact_search',
+  'fact_get',
+  'plan_list',
+  'plan_get',
+  'plan_put',
+  'search',
+  'overview',
+  'task_next',
+  'task_get',
+  'session_log_add',
+  'session_get',
+  'session_log_list',
+] as const
 
 const PROMPT_ARGS: Record<string, Record<string, string>> = {
   'session-start': {},
@@ -76,6 +105,91 @@ function mentionedTools(text: string): string[] {
   return ALL_TOOL_NAMES.filter((name) => new RegExp(`\\b${name}\\b`).test(text))
 }
 
+describe('core profile defaults', () => {
+  it('resolves missing and empty profiles to core while full profiles stay opt-in', () => {
+    expect(resolveProfile(undefined)).toBe('core')
+    expect(resolveProfile('')).toBe('core')
+    expect(resolveProfile('   ')).toBe('core')
+    expect(resolveProfile('all')).toBe('all')
+    expect(resolveProfile('CORE')).toBe('core')
+    expect(() => resolveProfile('unknown-profile')).toThrow(/HARNESS_PROFILE/)
+  })
+
+  it('exposes exactly the 20 curated core tools without lifecycle mutations', () => {
+    expect(PROFILE_CAPABILITIES.core.tools).toEqual(CORE_TOOL_NAMES)
+    expect(toolsForProfile('core')).toHaveLength(20)
+    for (const excluded of [
+      'task_create',
+      'task_update',
+      'task_delete',
+      'task_list',
+      'task_set_deps',
+      'task_claim',
+      'task_renew',
+      'task_release',
+      'task_reclaim',
+      'requirement_set',
+      'criteria_set',
+      'readiness_set',
+      'readiness_get',
+      'review_start',
+      'review_close',
+      'session_start',
+      'session_checkpoint',
+      'session_close',
+      'project_doctor',
+      'harness_export',
+      'harness_import',
+      'entity_merge',
+      'context_for_task',
+    ]) {
+      expect(PROFILE_CAPABILITIES.core.tools).not.toContain(excluded)
+    }
+    expect(PROFILE_CAPABILITIES.core.prompts).toEqual(['plan-review'])
+    expect(PROFILE_CAPABILITIES.core.resources).toContain('session-log')
+    expect(PROFILE_CAPABILITIES.core.resources).not.toContain('sessions')
+    expect(PROFILE_CAPABILITIES.core.resources).not.toContain('facts')
+  })
+
+  it('advertises every tool named by core session_resume handles on a fresh store', async () => {
+    const harness = await createTestHarness({ profile: 'core' })
+    harnesses.push(harness)
+    const result = (await harness.ok('session_resume', {})) as {
+      handles?: Record<string, unknown>
+    }
+    const advertised = new Set(PROFILE_CAPABILITIES.core.tools)
+    const mentioned = new Set<string>()
+    for (const [key, value] of Object.entries(result.handles ?? {})) {
+      if (typeof value !== 'string') continue
+      const toolName = value.trim().split(/\s+/)[0] ?? ''
+      expect(toolName, `handles.${key}`).not.toBe('')
+      mentioned.add(toolName)
+      expect(advertised.has(toolName), `handles.${key} -> ${value}`).toBe(true)
+    }
+    expect(mentioned.has('overview')).toBe(true)
+    expect(mentioned.has('handoff_get')).toBe(true)
+    expect(mentioned.has('task_next')).toBe(true)
+    expect(mentioned.has('session_log_list')).toBe(true)
+    const text = await harness.okText('session_resume', {})
+    const foreign = ALL_TOOL_NAMES.filter(
+      (name) => !advertised.has(name) && new RegExp(`\\b${name}\\b`).test(text),
+    )
+    expect(foreign).toEqual([])
+  })
+
+  it('keeps the other profile tool counts unchanged and all equal to the full surface', () => {
+    expect(PROFILE_CAPABILITIES.memory.tools).toHaveLength(36)
+    expect(PROFILE_CAPABILITIES.development.tools).toHaveLength(62)
+    expect(PROFILE_CAPABILITIES.strict.tools).toHaveLength(63)
+    expect(PROFILE_CAPABILITIES.admin.tools).toHaveLength(67)
+    expect(PROFILE_CAPABILITIES.all.tools).toHaveLength(67)
+    expect([...PROFILE_CAPABILITIES.all.tools].sort()).toEqual(
+      [...PROFILE_CAPABILITIES.admin.tools].sort(),
+    )
+    expect(PROFILE_NAMES).toEqual(['all', 'memory', 'development', 'strict', 'admin', 'core'])
+  })
+})
+
 describe('profile prompt and resource consistency', () => {
   it('only advertises prompts and resources whose instructions stay inside the profile tool set', async () => {
     for (const profile of PROFILE_NAMES) {
@@ -121,6 +235,7 @@ describe('profile prompt and resource consistency', () => {
       development: 110_000,
       strict: 115_000,
       admin: 125_000,
+      core: 38_000,
     }
     for (const profile of PROFILE_NAMES) {
       const harness = await createTestHarness({ profile })

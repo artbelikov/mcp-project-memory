@@ -467,5 +467,47 @@
       "session-start",
       "task-completion"
     ]
+  },
+  "core": {
+    "tools": [
+      "decision_append",
+      "decision_get",
+      "decision_list",
+      "fact_add",
+      "fact_get",
+      "fact_search",
+      "handoff_append",
+      "handoff_get",
+      "handoff_set",
+      "overview",
+      "plan_get",
+      "plan_list",
+      "plan_put",
+      "search",
+      "session_get",
+      "session_log_add",
+      "session_log_list",
+      "session_resume",
+      "task_get",
+      "task_next"
+    ],
+    "resources": [
+      "harness://decisions",
+      "harness://decisions/history",
+      "harness://handoff",
+      "harness://overview",
+      "harness://plan",
+      "harness://resume",
+      "harness://session-log",
+      "harness://tasks"
+    ],
+    "resourceTemplates": [
+      "harness://facts/{ref}",
+      "harness://sessions/{id}",
+      "harness://tasks/{id}"
+    ],
+    "prompts": [
+      "plan-review"
+    ]
   }
 }

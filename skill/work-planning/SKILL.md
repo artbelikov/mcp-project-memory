@@ -34,12 +34,15 @@ Do not preload every reference into context; open the one matching the current p
 ## Profiles and policy
 
 The server exposes a tool profile selected by the client's `HARNESS_PROFILE` (default
-`all`): `memory` (knowledge, handoff, plan, decisions, reads, overview, search, resume),
-`development` (memory plus task lifecycle/deps/readiness/review/session), `strict`
-(development plus `project_doctor` and enforced review + readiness gates), `admin`
-(full surface including import/export/merge/doctor/entity cleanup). Use only tools
-advertised by your server; never assume an admin tool exists in a development session.
-A profile can raise policy (strict) but never lower a configured gate.
+`core`): `core` (memory-first: resume, handoff, decisions, facts, plan, search, overview,
+and read-only tasks; no lifecycle mutations), `memory` (fuller knowledge/planning reads
+and writes; task and session lifecycle remain read-only), `development` (memory plus task
+lifecycle/deps/readiness/review/session), `strict` (development plus `project_doctor` and
+enforced review + readiness gates), `admin` (full surface including
+import/export/merge/doctor/entity cleanup; `all` is an alias for the full surface). Use
+only tools advertised by your server; never assume an admin tool exists in a development
+session. Full task/review/session lifecycle workflow requires `development` or `strict`.
+A profile can raise policy (`strict`) but never lower a configured gate.
 
 ## Core workflow
 

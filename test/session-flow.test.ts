@@ -142,7 +142,7 @@ describe('the session protocol walk-through', () => {
 describe('the production gate modes', () => {
   it('uses review enforce and readiness warn by default without gate overrides', async () => {
     await harness.dispose()
-    harness = await createProductionHarness()
+    harness = await createProductionHarness({ HARNESS_PROFILE: 'all' })
     await harness.ok('task_create', {
       id: 'T0',
       title: 'production defaults',
