@@ -1,4 +1,4 @@
-FROM node:22-bookworm-slim AS build
+FROM node:26-bookworm-slim AS build
 WORKDIR /app
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
 COPY ui/package.json ./ui/package.json
@@ -7,13 +7,13 @@ COPY tsconfig.json tsconfig.build.json ./
 COPY src ./src
 RUN pnpm build
 
-FROM node:22-bookworm-slim AS prod-deps
+FROM node:26-bookworm-slim AS prod-deps
 WORKDIR /app
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
 COPY ui/package.json ./ui/package.json
 RUN corepack enable && CI=true pnpm install --frozen-lockfile --prod --filter mcp-project-memory
 
-FROM node:22-bookworm-slim
+FROM node:26-bookworm-slim
 LABEL io.modelcontextprotocol.server.name="io.github.artbelikov/mcp-project-memory"
 ENV NODE_ENV=production DATA_DIR=/data
 WORKDIR /app
