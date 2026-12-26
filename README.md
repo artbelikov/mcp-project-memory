@@ -8,7 +8,9 @@ It runs locally over standard input and output (stdio). No separate database ser
 
 The assistant records information through MCP tools. The server does not automatically capture chats, scan your repository, or run tests. In strict mode, readiness and review gates check the evidence your client submits; they do not inspect the Git diff or certify correctness.
 
-[Demo](#demo) | [Glama](#glama-listing) | [Quick start](#quick-start) | [First session](#first-session) | [Everyday use](#everyday-use) | [How it compares](#how-it-compares) | [Web viewer](#web-viewer) | [Configuration](#configuration) | [Backups](#backups) | [Troubleshooting](#troubleshooting) | [Contributing](#contributing-and-feedback) | [License](#license) | [Support](#support)
+Strict mode is an optional audit and checklist layer, not a security boundary; see [What strict mode checks / doesn't check](#what-strict-mode-checks--doesnt-check) and [Limits and what it does not do](#limits-and-what-it-does-not-do).
+
+[Demo](#demo) | [Glama](#glama-listing) | [Quick start](#quick-start) | [First session](#first-session) | [Everyday use](#everyday-use) | [How it compares](#how-it-compares) | [Web viewer](#web-viewer) | [Configuration](#configuration) | [Backups](#backups) | [Memory growth and retention](#memory-growth-and-retention) | [Troubleshooting](#troubleshooting) | [Contributing](#contributing-and-feedback) | [License](#license) | [Support](#support)
 
 ## Demo
 
@@ -187,7 +189,11 @@ This is a category comparison as of 2026-12-24, not a head-to-head benchmark. Ch
 ### Limits and what it does not do
 
 - The assistant must call the MCP tools. There is no automatic chat capture, repository scan, or test runner, and no mandatory telemetry.
-- In strict mode, gates validate the evidence your client submits. They do not inspect the Git diff, run tests independently, or choose reviewers. They are not a substitute for your own tests, security review, and judgment.
+- In strict mode, gates validate the evidence your client submits; see [What strict mode checks / doesn't check](#what-strict-mode-checks--doesnt-check). They are not a substitute for your own tests, security review, and judgment, and strict mode is not a security boundary against untrusted agents.
+- There is no automatic compression, pruning, or LLM summarization of stored history; retention is visibility-based, as described in [Memory growth and retention](#memory-growth-and-retention).
+- Native SQLite online backup and compaction are not built yet. Back up with `harness_export` JSON snapshots and restore with `harness_import`; see [Backups](#backups).
+- There is no untriaged one-line capture inbox yet; `session_log_add` appends a condensed outcome line to the session log, and other knowledge uses the typed tools.
+- A one-command Node install is not available yet (pending T66/T67); install from source as described in [Node.js from source](#nodejs-from-source) or use the Docker image.
 - The web viewer is a separate local Node command. Its reads are read-only snapshots; **Heal issues** is the only mutation path and applies limited safe repairs. The Docker image exposes only the stdio MCP server; run the viewer from a Node checkout.
 - The demo was exercised with real SDK stdio processes and the viewer HTTP API. No GUI MCP client or second MCP client has been validated by that demo; verify behavior in your own client.
 - This is an actively evolving pre-1.0 project. See [CHANGELOG.md](CHANGELOG.md) for history.
@@ -304,7 +310,20 @@ Each gate accepts `off` (skip), `warn` (allow and flag), or `enforce` (block unt
 
 Review requirements increase with risk. A `trivial` change needs relevant checks and a self-review summary. `low` adds correctness review, `medium` includes tests, `high` requires independent review and security coverage, and `critical` adds data and blast-radius checks plus two independent reviewers. Use `review_get` for the exact requirements of the current round.
 
-The server validates the evidence your client submits. It doesn't inspect the Git diff or recruit reviewers. Reopening a completed task or changing its spec invalidates the old approval.
+The server validates the evidence your client submits; see [What strict mode checks / doesn't check](#what-strict-mode-checks--doesnt-check). Reopening a completed task or changing its spec invalidates the old approval.
+
+### What strict mode checks / doesn't check
+
+Strict mode is an optional audit and checklist layer, not a security boundary. The `strict` profile stays optional and is not weakened: other profiles and the `off`/`warn` gate modes remain available, and `strict` still forces both readiness and review gates to `enforce`.
+
+| Checks (evidence your client submits)                                                                                                                                                      | Does not check                                                                                                                                                       |
+| ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Evidence is present and structurally valid: readiness drills, checks with exit codes, coverage rows, criterion verification, and review rounds/phases.                                     | It does not run the promised commands. Checks are recorded claims (command, exit code, output fields) submitted by the client.                                       |
+| Evidence is fresh for the current round, task spec, criteria, readiness revision, and reviewed `headSha`/`diffHash`.                                                                       | It does not read the Git diff or repository to confirm that the recorded `headSha`, `diffHash`, changed paths, or coverage match the working tree.                   |
+| Completion reports the reviewed `headSha`/`diffHash`; a mismatch or missing head/diff blocks `done`.                                                                                       | It does not recruit reviewers or authenticate their identities; it only checks that the required distinct reviewer identities and `freshContext` flags are recorded. |
+| Promised readiness commands, required coverage lenses, verified criteria, and closing checks are present and consistent; missing commands, coverage, or criteria are reported as blockers. | It does not detect an agent that consistently fabricates matching evidence, nor prove that the work is correct.                                                      |
+
+For untrusted agents, pair strict mode with CI or a trusted wrapper that runs the commands and checks the repository outside the agent's control.
 
 ### Prompts and resources
 
@@ -327,6 +346,17 @@ Use the `all` or `admin` profile. A full export contains project history, so tre
 | `replace` | **Erase the target's current data** and restore the export. Replacing a different, non-empty project requires `confirmProjectId` set to the incoming export's `project.id`. |
 
 An empty target adopts the incoming project ID. The dump and target schema versions must match. Imports validate references and rebuild the search index before committing. See the [recovery guide](skill/work-planning/references/recovery.md) for more detail.
+
+## Memory growth and retention
+
+The store runs in SQLite WAL mode and keeps history in the same SQLite database rather than rewriting or purging it. Facts, decisions, session-log lines, fact events, and confirmations are append-only; review findings, refutations, checks, and audit records are retained as history. Plan and handoff sections are current-state documents updated or deleted in place, while tasks and reviews move through lifecycle statuses without purging earlier rounds.
+
+- **Bounded reads.** `session_resume` defaults to a 6,000-byte serialized UTF-8 JSON budget and accepts a `budget` from 512 to 20,000 bytes; it trims previews, arrays, and optional fields, marks `truncated: true`, and falls back to a minimal payload rather than exceeding the budget. List tools return bounded pages with `limit`, `nextCursor`, and `truncated`; `fact_search` pages the same way, and `search` accepts `limit` (max 50 per record group). Responses also enforce byte ceilings (for example `overview` and list pages 6,000 bytes, `task_next` 2,000 bytes, `search` 8,000 bytes).
+- **Visibility, not deletion.** Retirement hides records from default reads without removing history. `fact_supersede` and `validTo` retire facts from default search and context; `fact_search` hides superseded and expired facts unless you pass `includeSuperseded`, `includeExpired`, or `includeHistory`. Superseded decisions are hidden from ordinary lists and `search` unless you pass `includeSuperseded: true` to `decision_list`. `task_delete` archives a task instead of deleting it, so it leaves active lists while remaining readable with `task_get`.
+- **Size caps.** Handoff section bodies are capped at 4,000 characters (append and set combined), plan section bodies at 50,000 characters (titles 120), task specs at 20,000 characters, and fact bodies at 8,000 characters.
+- **Hygiene reports.** `fact_health` reports `orphanFacts`, `duplicatePairs`, `unusedEntities`, and `staleFacts` (not re-confirmed for 90+ days), with sample lists capped at 100 and duplicate scanning over the 100 newest facts (max 50 pairs). `review_health` and `project_doctor` report other hygiene gaps.
+- **No automatic compression.** There is **no automatic compression, pruning, or LLM summarization**. Stored records are not summarized by a model or auto-pruned; explicit operations such as `harness_import` `replace`, `plan_delete`, and `entity_merge` can remove or replace data when you call them.
+- **Backups and snapshots.** `harness_export` produces one consistent JSON read-snapshot in a read transaction while the store is in WAL mode; `harness_import` with `mode: "preview"` reports proposed changes and conflicts without writing. Native SQLite online backup/compaction (for example the SQLite backup API or `VACUUM`) is not built yet; use `harness_export`/`harness_import` as described in [Backups](#backups).
 
 ## Troubleshooting
 
