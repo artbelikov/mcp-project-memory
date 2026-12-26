@@ -37,15 +37,15 @@ This server is listed on [Glama](https://glama.ai/mcp/servers/artbelikov/mcp-pro
 
 ## Quick start
 
-Choose the prebuilt Docker image, a local Docker build, or a Node.js install from source. Your MCP client will start the server when it connects, so you do not need to keep a terminal open.
+Choose the prebuilt Docker image, a local Docker build, a Node.js install from npm, or a Node.js install from source. Your MCP client will start the server when it connects, so you do not need to keep a terminal open.
 
 > **Use a separate volume or data directory for each project.** The examples use `my-app`. Replace it with a stable name for your project. Two clients pointing at the same storage will share tasks, decisions, and handoffs.
 
-In 0.4.0, the server defaults to the `core` profile: 20 memory-first tools with read-only `task_next`/`task_get` views. The published 0.3.0 image and package still default to `all` unless `HARNESS_PROFILE` is set. Set `HARNESS_PROFILE` to `development` or `strict` for task/review/session lifecycle, or `all`/`admin` for the full 67-tool surface and maintenance tools (export, import, merge, `fact_unlink`); `project_doctor` is available in `strict`, `all`, and `admin`. See [Choose a profile](#choose-a-profile).
+In 0.4.0, the server defaults to the `core` profile: 20 memory-first tools with read-only `task_next`/`task_get` views. The older 0.3.0 image and package default to `all` unless `HARNESS_PROFILE` is set. Set `HARNESS_PROFILE` to `development` or `strict` for task/review/session lifecycle, or `all`/`admin` for the full 67-tool surface and maintenance tools (export, import, merge, `fact_unlink`); `project_doctor` is available in `strict`, `all`, and `admin`. See [Choose a profile](#choose-a-profile).
 
 ### Prebuilt Docker image
 
-> **Release 0.3.0 (2026-12-24):** Published at `ghcr.io/artbelikov/mcp-project-memory:0.3.0` (`linux/amd64`), digest `sha256:0d72d8038983ed13a3f6ff63434fd6266795631f57d02ffcfb6587cabbb222dd`. The configuration below pins that digest; the tag is mutable, while the digest is the reproducible reference. It was verified by anonymous pull and a fresh-container MCP persistence/isolation smoke. See the [v0.3.0 release notes](https://github.com/artbelikov/mcp-project-memory/releases/tag/v0.3.0).
+> **Release 0.4.0 (2026-12-26):** Published at `ghcr.io/artbelikov/mcp-project-memory:0.4.0` (`linux/amd64`), digest `sha256:223bcb9e24a6f2aad14722af2cd92e3fc97d85d0912907885efb6bb677e7e9b6`. The configuration below pins that digest; the tag is mutable, while the digest is the reproducible reference. It was verified by anonymous pull and a fresh-container MCP persistence/isolation smoke. See the [v0.4.0 release notes](https://github.com/artbelikov/mcp-project-memory/releases/tag/v0.4.0). Also published on the official MCP Registry as `io.github.artbelikov/mcp-project-memory` version 0.4.0. The npm package `mcp-project-memory@0.4.0` is awaiting npm staged-release review as of 2026-12-26. The previous 0.3.0 image remains available at `ghcr.io/artbelikov/mcp-project-memory:0.3.0` (linux/amd64, digest `sha256:0d72d8038983ed13a3f6ff63434fd6266795631f57d02ffcfb6587cabbb222dd`).
 
 ```json
 {
@@ -58,7 +58,7 @@ In 0.4.0, the server defaults to the `core` profile: 20 memory-first tools with 
         "--rm",
         "-v",
         "mcp-project-memory-my-app:/data",
-        "ghcr.io/artbelikov/mcp-project-memory:0.3.0@sha256:0d72d8038983ed13a3f6ff63434fd6266795631f57d02ffcfb6587cabbb222dd"
+        "ghcr.io/artbelikov/mcp-project-memory:0.4.0@sha256:223bcb9e24a6f2aad14722af2cd92e3fc97d85d0912907885efb6bb677e7e9b6"
       ]
     }
   }
@@ -72,7 +72,7 @@ This uses the `mcpServers` configuration format. If you already have other serve
 With Docker running, build the versioned image from the repository root:
 
 ```sh
-docker build -t mcp-project-memory:0.3.0 .
+docker build -t mcp-project-memory:0.4.0 .
 ```
 
 ```json
@@ -86,7 +86,7 @@ docker build -t mcp-project-memory:0.3.0 .
         "--rm",
         "-v",
         "mcp-project-memory-my-app:/data",
-        "mcp-project-memory:0.3.0"
+        "mcp-project-memory:0.4.0"
       ]
     }
   }
@@ -94,6 +94,26 @@ docker build -t mcp-project-memory:0.3.0 .
 ```
 
 Docker creates the named volume on first use. `--rm` removes the container when the client disconnects, but the database stays in the volume. The image runs as the non-root `node` user (uid/gid `1000`). On Linux, a host bind mount must be writable by uid/gid `1000`; a named volume is the simplest option. To store data in a host directory instead, replace the volume mapping with an absolute path such as `C:/project-memory/my-app:/data`.
+
+### Node.js from npm
+
+Use Node.js **22.13 or later**. The npm package is `mcp-project-memory`. Version 0.4.0 is submitted and awaiting npm staged-release review as of 2026-12-26 (the registry currently lists only the `0.0.0-stage` holding version). Once 0.4.0 is live, pin the version so client restarts are reproducible:
+
+```json
+{
+  "mcpServers": {
+    "project-memory": {
+      "command": "npx",
+      "args": ["-y", "mcp-project-memory@0.4.0"],
+      "env": {
+        "DATA_DIR": "C:/project-memory/my-app"
+      }
+    }
+  }
+}
+```
+
+Set `DATA_DIR` to an absolute path so the database is not tied to the client's working directory. Add other settings (such as `HARNESS_PROFILE`) to `env` as needed. Once npm 0.4.0 is live, `npx -y mcp-project-memory@0.4.0 init` installs this server config for you (using an unpinned `mcp-project-memory` entry unless you edit it), together with the skill, rules, and managed `AGENTS.md`. Until then use the Docker image or the source checkout below.
 
 ### Node.js from source
 
@@ -132,10 +152,10 @@ pnpm build
 node dist/cli.js init --project /path/to/your/project
 ```
 
-The `init` command ships in 0.4.0. The package is not published to npm yet (publication/verification is tracked by T67); after publication, the same command is:
+The `init` command ships in 0.4.0. Once npm 0.4.0 is live (currently awaiting staged-release review), the same command is:
 
 ```sh
-npx -y mcp-project-memory init --project /path/to/your/project
+npx -y mcp-project-memory@0.4.0 init --project /path/to/your/project
 ```
 
 What it writes by default:
@@ -146,6 +166,8 @@ What it writes by default:
 | Work-planning skill | `~/.agents/skills/work-planning` | Recursive copy of the bundled [skill](skill/work-planning/SKILL.md) and its references. Extra files inside this owned `work-planning` directory are reported as stale by `--check`/`--dry-run` and removed automatically by a normal init (like `pnpm skill:install`). `--skills-dir <dir>` overrides the target; `AGENTS_SKILLS_DIR` is honored when `--skills-dir` is absent.                                                                                                                                                                                                                             |
 | Rules               | `<project>/.agents/rules/*.md`   | All bundled [rules](rules) markdown files. Use `--rules-dir <dir>` to change the project-local target. Extra/unrelated files in the rules directory are never deleted.                                                                                                                                                                                                                                                                                                                                                                                                                                      |
 | AGENTS.md           | `<project>/AGENTS.md`            | One managed block between `<!-- BEGIN:project-memory -->` and `<!-- END:project-memory -->`. Existing content outside the block is preserved byte-for-byte, and CRLF line endings are preserved. The block shows the actual configured rules and skill paths. Use `--agents-md <path>` for another file.                                                                                                                                                                                                                                                                                                    |
+
+The generated `.mcp.json` entry uses the unpinned `mcp-project-memory` package and omits `DATA_DIR`. For reproducible production setup, edit the generated entry to pin `mcp-project-memory@0.4.0` and add an absolute `DATA_DIR` (see [Node.js from npm](#nodejs-from-npm)).
 
 | Flag                                                        | Purpose                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
 | ----------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -184,14 +206,14 @@ If your client supports MCP prompts, the default `core` profile advertises only 
 Models may skip memory tools unless your client or instructions tell them to use them. The server has no automatic capture: it does not read chats, scan repositories, or run commands on its own.
 
 1. **MCP server instructions.** The `initialize` result includes a short `instructions` string covering `session_resume`, recording decisions, facts, and handoffs, following the active profile and gates, and the limits of client-submitted evidence. Many clients surface these instructions to the model; check your client's documentation.
-2. **System prompt or `AGENTS.md`.** Run `node dist/cli.js init` (or `npx -y mcp-project-memory init` after publication) to install the managed `AGENTS.md` block, MCP config, skill, and rules automatically; see [Initialize a project](#initialize-a-project). Or add a copy-paste block to your client's system prompt or project `AGENTS.md`:
+2. **System prompt or `AGENTS.md`.** Run `node dist/cli.js init` from a source checkout (or `npx -y mcp-project-memory@0.4.0 init` once npm 0.4.0 is live) to install the managed `AGENTS.md` block, MCP config, skill, and rules automatically; see [Initialize a project](#initialize-a-project). Or add a copy-paste block to your client's system prompt or project `AGENTS.md`:
 
    ```text
    Use the project-memory MCP server as durable project memory. Call session_resume at the start of a session where appropriate. Record decisions, facts, and handoffs explicitly as work happens with the tools available in the active profile. Use the search, plan, task, and other tools exposed by the active profile; follow its gate settings. At the end of the work, log the outcome and leave a handoff or close the session when those tools are available. The server does not capture chats or run commands. Strict-mode evidence is client-submitted and checked for presence and consistency, not independently verified.
    ```
 
 3. **MCP prompts.** If your client supports MCP prompts, the default `core` profile advertises only `plan-review`. `session-start` and the other lifecycle prompts require `development`, `strict`, `all`, or `admin`; see [Prompts and resources](#prompts-and-resources).
-4. **Work-planning skill.** The `init` command ships in 0.4.0 (`node dist/cli.js init` from a source checkout; npm publication/verification is tracked by T67) and installs the bundled skill together with project rules, MCP config, and the managed `AGENTS.md` block. You can also install just the skill with `pnpm skill:install` (see [Optional tools](#optional-tools)), or point your agent at [skill/work-planning/SKILL.md](skill/work-planning/SKILL.md), to load the fuller planning, readiness, and review procedures.
+4. **Work-planning skill.** The `init` command ships in 0.4.0 (`node dist/cli.js init` from a source checkout, or `npx -y mcp-project-memory@0.4.0 init` once npm 0.4.0 is live) and installs the bundled skill together with project rules, MCP config, and the managed `AGENTS.md` block. You can also install just the skill with `pnpm skill:install` (see [Optional tools](#optional-tools)), or point your agent at [skill/work-planning/SKILL.md](skill/work-planning/SKILL.md), to load the fuller planning, readiness, and review procedures.
 
 The default `core` profile is memory-first: it exposes `session_resume`, handoffs, decisions, facts, plan sections, `search`, `overview`, read-only task views, and session-log tools, with no task or session lifecycle mutations. Task creation, readiness, review, and session close tools such as `task_create`, `readiness_set`, `review_start`, and `session_close` require `development`, `strict`, `all`, or `admin`; see [Choose a profile](#choose-a-profile). Strict gates validate the evidence your client submits for presence and consistency and do not inspect the Git diff or certify correctness; see [What strict mode checks / doesn't check](#what-strict-mode-checks--doesnt-check).
 
@@ -258,8 +280,8 @@ This is a category comparison as of 2026-12-24, not a head-to-head benchmark. Ch
 - There is no automatic compression, pruning, or LLM summarization of stored history; retention is visibility-based, as described in [Memory growth and retention](#memory-growth-and-retention).
 - Native SQLite online backup and compaction are not built yet. Back up with `harness_export` JSON snapshots and restore with `harness_import`; see [Backups](#backups).
 - There is no untriaged one-line capture inbox yet; `session_log_add` appends a condensed outcome line to the session log, and other knowledge uses the typed tools.
-- The one-command `init` CLI ships in 0.4.0 (`node dist/cli.js init` from a source checkout) and writes project MCP config, the skill, rules, and the managed `AGENTS.md` block; a published npm package is not available yet (publication/verification is tracked by T67). Install the server from source as described in [Node.js from source](#nodejs-from-source) or use the Docker image.
-- The web viewer is a separate local Node command. Its reads are read-only snapshots; **Heal issues** is the only mutation path and applies limited safe repairs. The Docker image exposes only the stdio MCP server; run the viewer from a Node checkout.
+- The one-command `init` CLI ships in 0.4.0 (`node dist/cli.js init` from source; npm package `mcp-project-memory@0.4.0` is awaiting staged-release review as of 2026-12-26) and writes project MCP config, the skill, rules, and the managed `AGENTS.md` block. You can also install the server from source as described in [Node.js from source](#nodejs-from-source) or use the Docker image.
+- The web viewer is a separate local Node command. Its reads are read-only snapshots; **Heal issues** is the only mutation path and applies limited safe repairs. The Docker image exposes only the stdio MCP server; the npm tarball includes the viewer code but not the SPA assets, so run the viewer from a source checkout (or set `VIEWER_ASSET_DIR` to a built asset directory).
 - The demo was exercised with real SDK stdio processes and the viewer HTTP API. No GUI MCP client or second MCP client has been validated by that demo; verify behavior in your own client.
 - This is an actively evolving pre-1.0 project. See [CHANGELOG.md](CHANGELOG.md) for history.
 
@@ -345,7 +367,7 @@ CI runs `pnpm install --frozen-lockfile`, root lint and typecheck, UI lint, type
 
 ## Configuration
 
-In 0.4.0, the server uses the `core` profile by default (memory-first tools with read-only task views), warns about missing readiness evidence, and requires verified review evidence for completion. The published 0.3.0 image and package still default to `all` unless `HARNESS_PROFILE` is set; see [Migrating from the previous default profile](#migrating-from-the-previous-default-profile).
+In 0.4.0, the server uses the `core` profile by default (memory-first tools with read-only task views), warns about missing readiness evidence, and requires verified review evidence for completion. The older 0.3.0 image and package default to `all` unless `HARNESS_PROFILE` is set; see [Migrating from the previous default profile](#migrating-from-the-previous-default-profile).
 
 | Variable                 | Default                             | Purpose                                                                                                               |
 | ------------------------ | ----------------------------------- | --------------------------------------------------------------------------------------------------------------------- |
@@ -384,7 +406,7 @@ In a Node.js client, add it to the server's `env` object:
 }
 ```
 
-For Docker, insert `"-e", "HARNESS_PROFILE=all"` in `args` **before** the final image name. The `0.4.0` image tag below is not published yet; when T77 publishes the 0.4.0 image, use its published tag or digest:
+For Docker, insert `"-e", "HARNESS_PROFILE=all"` in `args` **before** the final image name. The `0.4.0` image is published at `ghcr.io/artbelikov/mcp-project-memory:0.4.0` (digest `sha256:223bcb9e24a6f2aad14722af2cd92e3fc97d85d0912907885efb6bb677e7e9b6`); use its published tag or pinned digest:
 
 ```json
 "args": [
@@ -484,7 +506,7 @@ If you intentionally change the MCP interface, update the [contract snapshots](t
 
 ### Optional tools
 
-- **Work-planning skill:** `pnpm skill:install` installs the [bundled skill](skill/work-planning/SKILL.md) into the shared `~/.agents/skills` directory used by the Skills CLI and agents that read the universal skills location. Pass `--dest <dir>` or set `AGENTS_SKILLS_DIR` to install to an agent-specific skills directory instead. Run `pnpm skill:check` to compare the installed copy with the repository; pass the same `--dest` or environment variable when checking a custom location. For full project setup, `node dist/cli.js init` (or `npx -y mcp-project-memory init` after publication) also copies the bundled rules into `.agents/rules`, writes the MCP config, and adds the managed `AGENTS.md` block; see [Initialize a project](#initialize-a-project). The personal preferences in [rules](rules) aren't required to run the server.
+- **Work-planning skill:** `pnpm skill:install` installs the [bundled skill](skill/work-planning/SKILL.md) into the shared `~/.agents/skills` directory used by the Skills CLI and agents that read the universal skills location. Pass `--dest <dir>` or set `AGENTS_SKILLS_DIR` to install to an agent-specific skills directory instead. Run `pnpm skill:check` to compare the installed copy with the repository; pass the same `--dest` or environment variable when checking a custom location. For full project setup, `node dist/cli.js init` from a source checkout (or `npx -y mcp-project-memory@0.4.0 init` once npm 0.4.0 is live) also copies the bundled rules into `.agents/rules`, writes the MCP config, and adds the managed `AGENTS.md` block; see [Initialize a project](#initialize-a-project). The personal preferences in [rules](rules) aren't required to run the server.
 - **Oracle review:** `pnpm oracle:fetch` retrieves pinned, digest-verified guidance for comparing behavior against an independent model. Use `--offline` to require a cached copy or `--refresh` to download it again. Record the result as review evidence, not a substitute for the required review.
 
 ## Public rules entry
@@ -501,7 +523,7 @@ Validation contract:
 - `check*` functions never throw; they return `{ ok: true, value }` or `{ ok: false, error: { code: 'invalid', field, message } }`. `field` names the violated input field (`title`, `body`, `kind`, `origin`, `confidence`, `validFrom`, `validTo`, `subject`, `attribute`, `value`, `environment`, `note`, `targetRef`, `supersedes`, `taskId`, `links`, or `ref`).
 - Valid fact fixtures: `kind` in `gotcha|api-fact|insight|note`, non-empty `title` up to 160 characters, non-empty `body` up to 8000 characters, optional `origin` in `user|agent` (default `agent`), `confidence` between 0 and 1 (default 1), ISO `YYYY-MM-DD` `validFrom`/`validTo` with `validFrom <= validTo`, `subject`/`attribute`/`value` either all provided or all absent, `environment` only with that triple, and conflict fields and event `note` up to 200 characters. Invalid fixtures are rejected with the structured error shape above, for example an empty title has field `title`, an over-limit note has field `note`, and a malformed fact reference has field `ref`, `supersedes` or `targetRef`.
 
-The packed tarball produced by `pnpm build` and `pnpm pack` is the distribution artifact. Publishing to npm is a deliberate release step tracked by T67 after approval; no test, build script, or CI workflow publishes the package. Version 0.4.0 is a release candidate until that step completes, so do not publish it accidentally.
+The packed tarball produced by `pnpm build` and `pnpm pack` is the distribution artifact. Publishing to npm is a deliberate release step; no test, build script, or CI workflow publishes the package. Version 0.4.0 was released on 2026-12-26 (Docker GHCR digest `sha256:223bcb9e24a6f2aad14722af2cd92e3fc97d85d0912907885efb6bb677e7e9b6`, MCP Registry 0.4.0 active; npm `mcp-project-memory@0.4.0` awaiting staged-release review); published versions are immutable, so use a new version for any further publish.
 
 ## Contributing and feedback
 

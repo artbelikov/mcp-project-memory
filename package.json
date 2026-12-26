@@ -26,7 +26,7 @@
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",
   "bin": {
-    "mcp-project-memory": "./dist/cli.js"
+    "mcp-project-memory": "dist/cli.js"
   },
   "exports": {
     ".": {
