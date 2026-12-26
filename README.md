@@ -41,7 +41,7 @@ Choose the prebuilt Docker image, a local Docker build, or a Node.js install fro
 
 > **Use a separate volume or data directory for each project.** The examples use `my-app`. Replace it with a stable name for your project. Two clients pointing at the same storage will share tasks, decisions, and handoffs.
 
-In this next version (0.4.0), the server defaults to the `core` profile: 20 memory-first tools with read-only `task_next`/`task_get` views. The published 0.3.0 image and package still default to `all` unless `HARNESS_PROFILE` is set. Set `HARNESS_PROFILE` to `development` or `strict` for task/review/session lifecycle, or `all`/`admin` for the full 67-tool surface and maintenance tools (export, import, merge, `fact_unlink`); `project_doctor` is available in `strict`, `all`, and `admin`. See [Choose a profile](#choose-a-profile).
+In 0.4.0, the server defaults to the `core` profile: 20 memory-first tools with read-only `task_next`/`task_get` views. The published 0.3.0 image and package still default to `all` unless `HARNESS_PROFILE` is set. Set `HARNESS_PROFILE` to `development` or `strict` for task/review/session lifecycle, or `all`/`admin` for the full 67-tool surface and maintenance tools (export, import, merge, `fact_unlink`); `project_doctor` is available in `strict`, `all`, and `admin`. See [Choose a profile](#choose-a-profile).
 
 ### Prebuilt Docker image
 
@@ -132,7 +132,7 @@ pnpm build
 node dist/cli.js init --project /path/to/your/project
 ```
 
-The package is not published to npm yet (publication is pending T67); after publication, the same command is:
+The `init` command ships in 0.4.0. The package is not published to npm yet (publication/verification is tracked by T67); after publication, the same command is:
 
 ```sh
 npx -y mcp-project-memory init --project /path/to/your/project
@@ -191,7 +191,7 @@ Models may skip memory tools unless your client or instructions tell them to use
    ```
 
 3. **MCP prompts.** If your client supports MCP prompts, the default `core` profile advertises only `plan-review`. `session-start` and the other lifecycle prompts require `development`, `strict`, `all`, or `admin`; see [Prompts and resources](#prompts-and-resources).
-4. **Work-planning skill.** The `init` command exists in this source checkout for the next release (`node dist/cli.js init`; package publication is pending T67) and installs the bundled skill together with project rules, MCP config, and the managed `AGENTS.md` block. You can also install just the skill with `pnpm skill:install` (see [Optional tools](#optional-tools)), or point your agent at [skill/work-planning/SKILL.md](skill/work-planning/SKILL.md), to load the fuller planning, readiness, and review procedures.
+4. **Work-planning skill.** The `init` command ships in 0.4.0 (`node dist/cli.js init` from a source checkout; npm publication/verification is tracked by T67) and installs the bundled skill together with project rules, MCP config, and the managed `AGENTS.md` block. You can also install just the skill with `pnpm skill:install` (see [Optional tools](#optional-tools)), or point your agent at [skill/work-planning/SKILL.md](skill/work-planning/SKILL.md), to load the fuller planning, readiness, and review procedures.
 
 The default `core` profile is memory-first: it exposes `session_resume`, handoffs, decisions, facts, plan sections, `search`, `overview`, read-only task views, and session-log tools, with no task or session lifecycle mutations. Task creation, readiness, review, and session close tools such as `task_create`, `readiness_set`, `review_start`, and `session_close` require `development`, `strict`, `all`, or `admin`; see [Choose a profile](#choose-a-profile). Strict gates validate the evidence your client submits for presence and consistency and do not inspect the Git diff or certify correctness; see [What strict mode checks / doesn't check](#what-strict-mode-checks--doesnt-check).
 
@@ -258,7 +258,7 @@ This is a category comparison as of 2026-12-24, not a head-to-head benchmark. Ch
 - There is no automatic compression, pruning, or LLM summarization of stored history; retention is visibility-based, as described in [Memory growth and retention](#memory-growth-and-retention).
 - Native SQLite online backup and compaction are not built yet. Back up with `harness_export` JSON snapshots and restore with `harness_import`; see [Backups](#backups).
 - There is no untriaged one-line capture inbox yet; `session_log_add` appends a condensed outcome line to the session log, and other knowledge uses the typed tools.
-- A published one-command Node install/init is not available yet (package publication pending T66/T67); the `init` CLI exists in this source checkout (`node dist/cli.js init`) and writes project MCP config, the skill, rules, and the managed `AGENTS.md` block. Install the server from source as described in [Node.js from source](#nodejs-from-source) or use the Docker image.
+- The one-command `init` CLI ships in 0.4.0 (`node dist/cli.js init` from a source checkout) and writes project MCP config, the skill, rules, and the managed `AGENTS.md` block; a published npm package is not available yet (publication/verification is tracked by T67). Install the server from source as described in [Node.js from source](#nodejs-from-source) or use the Docker image.
 - The web viewer is a separate local Node command. Its reads are read-only snapshots; **Heal issues** is the only mutation path and applies limited safe repairs. The Docker image exposes only the stdio MCP server; run the viewer from a Node checkout.
 - The demo was exercised with real SDK stdio processes and the viewer HTTP API. No GUI MCP client or second MCP client has been validated by that demo; verify behavior in your own client.
 - This is an actively evolving pre-1.0 project. See [CHANGELOG.md](CHANGELOG.md) for history.
@@ -345,7 +345,7 @@ CI runs `pnpm install --frozen-lockfile`, root lint and typecheck, UI lint, type
 
 ## Configuration
 
-In this next version (0.4.0), the server uses the `core` profile by default (memory-first tools with read-only task views), warns about missing readiness evidence, and requires verified review evidence for completion. The published 0.3.0 image and package still default to `all` unless `HARNESS_PROFILE` is set; see [Migrating from the previous default profile](#migrating-from-the-previous-default-profile).
+In 0.4.0, the server uses the `core` profile by default (memory-first tools with read-only task views), warns about missing readiness evidence, and requires verified review evidence for completion. The published 0.3.0 image and package still default to `all` unless `HARNESS_PROFILE` is set; see [Migrating from the previous default profile](#migrating-from-the-previous-default-profile).
 
 | Variable                 | Default                             | Purpose                                                                                                               |
 | ------------------------ | ----------------------------------- | --------------------------------------------------------------------------------------------------------------------- |
@@ -358,7 +358,7 @@ For Node.js, add variables to the server's `env` object. For Docker, insert a pa
 
 ### Choose a profile
 
-In this next version (0.4.0), the default **`core`** profile is the memory-first starting point: resume and handoff, decisions, facts, plan sections, search, overview, read-only task next/get, and session get and session-log reads/writes. It has no task lifecycle or session lifecycle mutations. **`memory`** adds the fuller knowledge and planning tools (fact lifecycle, plan export/delete, session and criteria reads) while task and session lifecycle changes stay read-only. **`development`** lets you manage tasks, requirements, readiness, reviews, and sessions with the default gate modes. **`strict`** adds `project_doctor` and enforces both readiness and review gates for teams or tasks that require check evidence. **`all`** or **`admin`** exposes the full 67-tool surface, including diagnostics, export, import, entity merging, and link removal. Set `HARNESS_PROFILE` in the server's `env` object for Node.js, or add `"-e", "HARNESS_PROFILE=strict"` before the final image name in Docker `args`. Use `overview` after restarting the server to confirm the effective profile and gates.
+In 0.4.0, the default **`core`** profile is the memory-first starting point: resume and handoff, decisions, facts, plan sections, search, overview, read-only task next/get, and session get and session-log reads/writes. It has no task lifecycle or session lifecycle mutations. **`memory`** adds the fuller knowledge and planning tools (fact lifecycle, plan export/delete, session and criteria reads) while task and session lifecycle changes stay read-only. **`development`** lets you manage tasks, requirements, readiness, reviews, and sessions with the default gate modes. **`strict`** adds `project_doctor` and enforces both readiness and review gates for teams or tasks that require check evidence. **`all`** or **`admin`** exposes the full 67-tool surface, including diagnostics, export, import, entity merging, and link removal. Set `HARNESS_PROFILE` in the server's `env` object for Node.js, or add `"-e", "HARNESS_PROFILE=strict"` before the final image name in Docker `args`. Use `overview` after restarting the server to confirm the effective profile and gates.
 
 | Profile                | Best for                       | What's available                                                                                                                                                                                                                   |
 | ---------------------- | ------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -374,7 +374,7 @@ Profiles cannot lower configured gates. Unknown profiles stop startup. Tools exc
 
 #### Migrating from the previous default profile
 
-**Default profile change in 0.4.0 (pre-1.0 breaking change):** the default profile in this codebase is now `core`, and the next release (0.4.0) ships that default. The published 0.3.0 image and package still default to `all` unless `HARNESS_PROFILE` is set. To restore the previous 67-tool surface when using 0.4.0, set `HARNESS_PROFILE=all` (or `admin`); `development` (62 tools) and `strict` (63 tools) are partial task/review profiles. If your client relies on `task_create`, session lifecycle, or review tools, choose `all`, `development`, or `strict` as appropriate.
+**Default profile change in 0.4.0 (pre-1.0 breaking change):** 0.4.0 changes the default profile to `core`; 0.3.0 used `all`. The published 0.3.0 image and package still default to `all` unless `HARNESS_PROFILE` is set. To restore the previous 67-tool surface when using 0.4.0, set `HARNESS_PROFILE=all` (or `admin`); `development` (62 tools) and `strict` (63 tools) are partial task/review profiles. If your client relies on `task_create`, session lifecycle, or review tools, choose `all`, `development`, or `strict` as appropriate.
 
 In a Node.js client, add it to the server's `env` object:
 
@@ -384,7 +384,7 @@ In a Node.js client, add it to the server's `env` object:
 }
 ```
 
-For Docker, insert `"-e", "HARNESS_PROFILE=all"` in `args` **before** the final image name. The `0.4.0` image tag below is for the next release; once 0.4.0 is published, use its published tag or digest:
+For Docker, insert `"-e", "HARNESS_PROFILE=all"` in `args` **before** the final image name. The `0.4.0` image tag below is not published yet; when T77 publishes the 0.4.0 image, use its published tag or digest:
 
 ```json
 "args": [
@@ -501,7 +501,7 @@ Validation contract:
 - `check*` functions never throw; they return `{ ok: true, value }` or `{ ok: false, error: { code: 'invalid', field, message } }`. `field` names the violated input field (`title`, `body`, `kind`, `origin`, `confidence`, `validFrom`, `validTo`, `subject`, `attribute`, `value`, `environment`, `note`, `targetRef`, `supersedes`, `taskId`, `links`, or `ref`).
 - Valid fact fixtures: `kind` in `gotcha|api-fact|insight|note`, non-empty `title` up to 160 characters, non-empty `body` up to 8000 characters, optional `origin` in `user|agent` (default `agent`), `confidence` between 0 and 1 (default 1), ISO `YYYY-MM-DD` `validFrom`/`validTo` with `validFrom <= validTo`, `subject`/`attribute`/`value` either all provided or all absent, `environment` only with that triple, and conflict fields and event `note` up to 200 characters. Invalid fixtures are rejected with the structured error shape above, for example an empty title has field `title`, an over-limit note has field `note`, and a malformed fact reference has field `ref`, `supersedes` or `targetRef`.
 
-The packed tarball produced by `pnpm build` and `pnpm pack` is the distribution artifact. `private: true` keeps the package off public registries while still allowing installation from the tarball.
+The packed tarball produced by `pnpm build` and `pnpm pack` is the distribution artifact. Publishing to npm is a deliberate release step tracked by T67 after approval; no test, build script, or CI workflow publishes the package. Version 0.4.0 is a release candidate until that step completes, so do not publish it accidentally.
 
 ## Contributing and feedback
 

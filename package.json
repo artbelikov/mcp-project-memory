@@ -1,10 +1,24 @@
 {
   "name": "mcp-project-memory",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "license": "MIT",
-  "private": true,
   "type": "module",
   "description": "Universal AI task and plan execution harness: MCP server over a SQLite store (tasks, dependencies, decisions, session log, handoff, plan, knowledge base) plus the work-planning skill",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/artbelikov/mcp-project-memory.git"
+  },
+  "homepage": "https://github.com/artbelikov/mcp-project-memory#readme",
+  "bugs": {
+    "url": "https://github.com/artbelikov/mcp-project-memory/issues"
+  },
+  "keywords": [
+    "mcp",
+    "model-context-protocol",
+    "project-memory",
+    "sqlite",
+    "coding-agents"
+  ],
   "engines": {
     "node": ">=22.13.0"
   },
