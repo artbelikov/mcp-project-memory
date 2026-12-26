@@ -87,8 +87,10 @@ A profile can raise policy (`strict`) but never lower a configured gate.
 
 - **Product defaults** ship in this skill and the MCP server contracts: store-as-truth,
   append-only refs, profile capability boundaries, D14 structured criteria + legacy
-  fallback, D15 risk policy, review/readiness gates. The installer only installs this
-  skill directory; it never edits user-global config or workspace rules.
+  fallback, D15 risk policy, review/readiness gates. `pnpm skill:install` only installs
+  this skill directory. The `init` CLI installs this skill, copies the bundled rules into
+  the project rules directory, may write project MCP config and the managed AGENTS.md
+  block, and never rewrites user-owned workspace rules or user-global instructions.
 - **Personal/workspace rules** (for example a workspace `rules/*.md` set or personal
   user-global instructions about comments, package manager, scratch paths, web-reading
   tools, or report-file preferences) are owned by the user/workspace, not by the product

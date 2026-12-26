@@ -11,6 +11,9 @@
   "packageManager": "pnpm@10.29.3",
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",
+  "bin": {
+    "mcp-project-memory": "./dist/cli.js"
+  },
   "exports": {
     ".": {
       "types": "./dist/index.d.ts",
@@ -24,6 +27,10 @@
   },
   "files": [
     "dist",
+    "skill",
+    "rules",
+    "templates",
+    "README.md",
     "LICENSE",
     "CHANGELOG.md"
   ],
