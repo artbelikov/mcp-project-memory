@@ -10,6 +10,7 @@ import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js'
 import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js'
 import { describe, expect, it } from 'vitest'
 import { SERVER_NAME, SERVER_VERSION } from '../src/config.js'
+import { SERVER_INSTRUCTIONS } from '../src/mcp/server.js'
 import { PROFILE_CAPABILITIES } from '../src/profiles.js'
 import type { Task, TaskDetail } from '../src/repositories/tasks.js'
 
@@ -339,6 +340,9 @@ describe('profiles over stdio', () => {
     try {
       core = await startStdioServer(dataDir)
       expect(core.stderr()).toContain('profile=core')
+      expect(core.client.getInstructions()).toBe(SERVER_INSTRUCTIONS)
+      expect(SERVER_INSTRUCTIONS.length).toBeGreaterThanOrEqual(350)
+      expect(SERVER_INSTRUCTIONS.length).toBeLessThanOrEqual(550)
       const coreTools = await core.client.listTools()
       expect(coreTools.tools).toHaveLength(20)
       expect(coreTools.tools.map((tool) => tool.name).sort()).toEqual(
@@ -355,6 +359,7 @@ describe('profiles over stdio', () => {
 
       all = await startStdioServer(dataDir, { HARNESS_PROFILE: 'all' })
       expect(all.stderr()).toContain('profile=all')
+      expect(all.client.getInstructions()).toBe(SERVER_INSTRUCTIONS)
       const allTools = await all.client.listTools()
       expect(allTools.tools).toHaveLength(67)
       expect(allTools.tools.map((tool) => tool.name).sort()).toEqual(

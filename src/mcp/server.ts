@@ -28,12 +28,18 @@ export type HarnessServerOptions = {
   profile?: ProfileName | string
 }
 
+export const SERVER_INSTRUCTIONS =
+  'Use session_resume at session start where appropriate. Record decisions (decision_append), facts (fact_add), and handoffs (handoff_set/handoff_append) as work happens, using the search, plan, and task tools available in your active profile. Follow the active profile and gate settings; task and review lifecycle requires development, strict, all, or admin. The server never captures chats or runs commands. Strict evidence is client-submitted and validated for presence and consistency, not independently verified.'
+
 export function buildHarnessServer(
   store: HarnessStore,
   options: HarnessServerOptions = {},
 ): McpServer {
   const profile = resolveProfile(options.profile)
-  const server = new McpServer({ name: SERVER_NAME, version: SERVER_VERSION })
+  const server = new McpServer(
+    { name: SERVER_NAME, version: SERVER_VERSION },
+    { instructions: SERVER_INSTRUCTIONS },
+  )
   const registration = profileOnlyServer(server, profile)
   registerTaskTools(registration, store)
   registerCriteriaTools(registration, store)

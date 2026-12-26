@@ -10,7 +10,7 @@ The assistant records information through MCP tools. The server does not automat
 
 Strict mode is an optional audit and checklist layer, not a security boundary; see [What strict mode checks / doesn't check](#what-strict-mode-checks--doesnt-check) and [Limits and what it does not do](#limits-and-what-it-does-not-do).
 
-[Demo](#demo) | [Glama](#glama-listing) | [Quick start](#quick-start) | [First session](#first-session) | [Everyday use](#everyday-use) | [How it compares](#how-it-compares) | [Web viewer](#web-viewer) | [Configuration](#configuration) | [Backups](#backups) | [Memory growth and retention](#memory-growth-and-retention) | [Troubleshooting](#troubleshooting) | [Contributing](#contributing-and-feedback) | [License](#license) | [Support](#support)
+[Demo](#demo) | [Glama](#glama-listing) | [Quick start](#quick-start) | [First session](#first-session) | [Make the assistant use it](#make-the-assistant-use-it) | [Everyday use](#everyday-use) | [How it compares](#how-it-compares) | [Web viewer](#web-viewer) | [Configuration](#configuration) | [Backups](#backups) | [Memory growth and retention](#memory-growth-and-retention) | [Troubleshooting](#troubleshooting) | [Contributing](#contributing-and-feedback) | [License](#license) | [Support](#support)
 
 ## Demo
 
@@ -131,6 +131,22 @@ Reload your MCP client and check that `project-memory` is connected. Try these r
 3. **Verify persistence.** Restart the client, open a new chat, and ask: "Use `session_resume` to tell me where we left off." You should see the same project ID and your note.
 
 If your client supports MCP prompts, the default `core` profile advertises only `plan-review`; `session-start` guides the assistant through resuming work, and the other lifecycle prompts require `development`, `strict`, `all`, or `admin`. To see the readiness and review gates in action, follow the strict workflow in the [demo](#demo) or start with a `development`/`strict` profile.
+
+## Make the assistant use it
+
+Models may skip memory tools unless your client or instructions tell them to use them. The server has no automatic capture: it does not read chats, scan repositories, or run commands on its own.
+
+1. **MCP server instructions.** The `initialize` result includes a short `instructions` string covering `session_resume`, recording decisions, facts, and handoffs, following the active profile and gates, and the limits of client-submitted evidence. Many clients surface these instructions to the model; check your client's documentation.
+2. **System prompt or `AGENTS.md`.** Add a copy-paste block to your client's system prompt or project `AGENTS.md`:
+
+   ```text
+   Use the project-memory MCP server as durable project memory. Call session_resume at the start of a session where appropriate. Record decisions, facts, and handoffs explicitly as work happens with the tools available in the active profile. Use the search, plan, task, and other tools exposed by the active profile; follow its gate settings. At the end of the work, log the outcome and leave a handoff or close the session when those tools are available. The server does not capture chats or run commands. Strict-mode evidence is client-submitted and checked for presence and consistency, not independently verified.
+   ```
+
+3. **MCP prompts.** If your client supports MCP prompts, the default `core` profile advertises only `plan-review`. `session-start` and the other lifecycle prompts require `development`, `strict`, `all`, or `admin`; see [Prompts and resources](#prompts-and-resources).
+4. **Work-planning skill.** Install the bundled skill with `pnpm skill:install` (see [Optional tools](#optional-tools)), or point your agent at [skill/work-planning/SKILL.md](skill/work-planning/SKILL.md), to load the fuller planning, readiness, and review procedures. A one-command install is not available yet.
+
+The default `core` profile is memory-first: it exposes `session_resume`, handoffs, decisions, facts, plan sections, `search`, `overview`, read-only task views, and session-log tools, with no task or session lifecycle mutations. Task creation, readiness, review, and session close tools such as `task_create`, `readiness_set`, `review_start`, and `session_close` require `development`, `strict`, `all`, or `admin`; see [Choose a profile](#choose-a-profile). Strict gates validate the evidence your client submits for presence and consistency and do not inspect the Git diff or certify correctness; see [What strict mode checks / doesn't check](#what-strict-mode-checks--doesnt-check).
 
 ## Everyday use
 
